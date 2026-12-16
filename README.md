@@ -24,3 +24,5 @@ produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defenc
 WebGL 2 지원 브라우저에서 index.html을 엽니다. 지도 실행에는 API 키나 외부 서버가 필요 없습니다. src/main.js 또는 src/map.json을 변경한 경우 npm ci 후 npm run build로 app.js를 갱신합니다. [Three.js 라이선스](LICENSE-three.txt).
 
 로컬 좌표 원점은 북위 35.106°, 동경 126.895°입니다. x는 동쪽, z는 남쪽이며 단위는 m입니다. h는 북서쪽 (-268, -376)부터 동쪽으로 126열, 남쪽으로 201행의 4m 간격 표고 배열입니다. 저장 단위는 0.1m입니다.
+
+[모집요강의 캠퍼스 배치도 32~33쪽](https://file.megastudy.net/FileServer/UNI_HWP/non_file/25jungsi/X25E07004.pdf#page=32)을 참조해 식품영양관과 호심미술관 등의 대략적인 위치를 보완했습니다. 고도 지도에서 두 곳을 선택하면 두 지점의 반올림한 표고 차와 직선의 수평 거리를 볼 수 있습니다. 흰색 점선은 OpenStreetMap의 학교 경계입니다.
