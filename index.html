@@ -1,0 +1,20 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>광주대학교 · 3D 캠퍼스 지도</title><meta name="description" content="광주대학교 건물과 주변 지형을 3D로 둘러보고 정문부터 호심관까지 고도 변화를 확인하세요."><link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css"></head>
+<body>
+<canvas id="map" aria-label="광주대학교 3D 지도"></canvas><div id="labels"></div>
+<header><div class="brand"><svg viewBox="0 0 44 44" width="45" height="45" fill="none"><rect width="44" height="44" rx="13" fill="#116659"/><path d="m7 19 15-8 15 8-15 8z" fill="#fff"/><path d="M12 24v5l10 5 10-5v-5l-10 5z" fill="#a2eed1"/><path d="M36 19v10" stroke="white" stroke-width="2"/></svg><div><h1>광주대학교</h1><small>GWANGJU UNIVERSITY</small></div></div>
+<div class="tabs panel"><button id="normal" aria-pressed="true" data-i="cube">캠퍼스</button><button id="alt" aria-pressed="false" data-i="hill">고도 지도</button></div>
+<div class="search panel"><div class="line"><span data-i="search"></span><input id="query" autocomplete="off" placeholder="건물명 검색" aria-label="건물명 검색"><kbd>/</kbd></div><div id="results" hidden></div></div></header>
+<aside><button id="north" class="panel" title="북쪽을 위로"><div id="compass">N<svg width="19" height="26" viewBox="0 0 20 30"><path d="M10 0 18 18 10 15 2 18Z" fill="#e0634b"/><path d="M10 30 18 18 10 15 2 18Z" fill="#a5b5bc"/></svg></div></button>
+<div class="panel"><button id="plus" title="확대" data-i="plus"></button><button id="minus" title="축소" data-i="minus"></button></div>
+<div class="panel"><button id="home" data-i="home" title="처음 시점"></button><button id="names" aria-pressed="true" data-i="tag" title="장소 이름"></button><button id="top" title="수직으로 보기" data-i="flat"></button></div></aside>
+<section id="profile" class="panel"><button id="showRoute"><span data-i="chart"></span>고도 단면 <span id="rise"></span><span data-i="arrow"></span></button><div id="section"><div id="ends"><b>정문</b><span></span><b>호심관</b></div><svg id="graph" viewBox="0 0 230 55"></svg><div class="meta"><span id="start"></span><span id="distance"></span><span id="end"></span></div></div></section>
+<div class="panel" id="legend" hidden><b>추정 표고</b><div></div><div class="meta">70 m<span>105 m</span>140 m</div></div>
+<section id="detail" class="panel" hidden></section>
+<footer><div id="scale"></div><span class="tips">드래그 회전　·　우클릭 이동　·　스크롤 확대</span><button id="info" data-i="info">지도 정보</button></footer>
+<dialog><button class="close" data-i="close" title="닫기"></button><h2>광주대학교 3D 캠퍼스</h2>광주광역시 남구 효덕로 277
+<p>한 손가락으로 회전하고 두 손가락으로 이동하거나 확대하세요. 정문과 호심관 사이의 고도 단면을 누르면 지도에 해당 구간이 나타납니다. 고도 지도에서 지면을 누르면 그 지점의 추정 표고를 확인할 수 있습니다.</p>
+<p>약 30m 간격의 위성 표면고도 자료를 보간하고 건물 부지와 운동장을 평탄화했습니다. 건물과 수목의 영향이 남아 있으며, 건물 높이·외관·식생과 일부 위치는 추정입니다. 측량이나 길 안내용으로는 적합하지 않습니다.</p>
+<p><a href="https://www.google.com/maps/search/?api=1&query=광주대학교+효덕로+277" target="_blank" rel="noopener">Google 지도 ↗</a>　<a href="https://www.gwangju.ac.kr/page/?mn=871&site=pvr" target="_blank" rel="noopener">광주대학교 캠퍼스 VR ↗</a></p>
+<p>건물·도로 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a> · <a href="./src/map.json" download>가공 데이터</a><br>표고 <a href="https://doi.org/10.5270/ESA-c5d3d65">Copernicus DEM GLO-30</a> · 등고선 간격 5m</p>
+<small>produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small></dialog>
+<script src="./app.js"></script></body></html>

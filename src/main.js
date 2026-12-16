@@ -1,0 +1,277 @@
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import D from './map.json'
+const $=s=>document.querySelector(s), el=id=>$('#'+id),V=T.Vector3
+const icons={cube:'M12 2 2 7v10l10 5 10-5V7Z M2 7l10 5 10-5M12 12v10',hill:'m2 19 8-15 5 9 3-5 5 11Z M7 10l3 2 3-2',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',plus:'M4 12h16M12 4v16',minus:'M4 12h16',home:'M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9',tag:'M3 3h9l10 10-9 9L3 12Z M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',flat:'M3 4h18v16H3zM9 4v16M15 4v16',chart:'M3 4v16h18M6 15l5-6 4 3 6-8',arrow:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5'}
+const icon=n=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[n]+'"/></svg>'
+document.querySelectorAll('[data-i]').forEach(b=>{b.insertAdjacentHTML('afterbegin',icon(b.dataset.i));if(b.title)b.setAttribute('aria-label',b.title)})
+const canvas=el('map'),scene=new T.Scene(),camera=new T.OrthographicCamera(-500,500,400,-400,1,3000)
+if(!canvas.getContext('webgl2',{alpha:true,antialias:true})) {el('detail').hidden=false;el('detail').innerText='3D 지도를 보려면 WebGL 2를 지원하는 브라우저에서 하드웨어 가속을 켜 주세요.';throw Error('WebGL2 required')}
+const r=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+r.setPixelRatio(Math.min(devicePixelRatio,2))
+r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true
+const sun=new T.DirectionalLight(0xfff4df,2.12)
+sun.position.set(430,730,245);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
+Object.assign(sun.shadow.camera,{left:-540,right:540,top:550,bottom:-550,near:100,far:1700})
+sun.shadow.normalBias=.45;sun.shadow.bias=-.00022
+scene.add(sun,new T.HemisphereLight(0xf3faff,0xe4d6c0,1.72))
+let seed=941,rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+const clamp=(a,b,c)=>Math.max(b,Math.min(a,c)),mix=(a,b,t)=>a+(b-a)*t
+function H(x,z){
+ let u=clamp((x+268)/4,0,124.9999),v=clamp((z+376)/4,0,199.9999),i=Math.floor(u)+126*Math.floor(v),h=D.h
+ return mix(mix(h[i],h[i+1],u%1),mix(h[i+126],h[i+127],u%1),v%1)/10
+}
+const ground=new T.PlaneGeometry(500,800,125,200).rotateX(-Math.PI/2).translate(-18,0,24)
+const pos=ground.attributes.position
+for(let i=0;i<pos.count;i++)pos.setY(i,D.h[i]/10)
+ground.computeVertexNormals()
+const make=(geo,mat,parent=scene)=>{let mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;parent.add(mesh);return mesh}
+const lam=(color,opts)=>new T.MeshLambertMaterial({color,...opts})
+function paint(alt){
+ let cv=document.createElement('canvas');cv.width=1500;cv.height=2400;let g=cv.getContext('2d')
+ g.scale(3,3);g.translate(268,376)
+ function line(p,col,w,fill=false){
+ g.beginPath();p.forEach(([x,z])=>g.lineTo(x,z));if(fill){g.closePath();g.fillStyle=col;g.fill()}if(w){g.lineWidth=w;g.strokeStyle=col;g.stroke()}}
+ const poly=(p,col)=>line(p,col,0,true)
+ const circle=(x,y,r,c,w)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);if(w){g.lineWidth=w;g.strokeStyle=c;g.stroke()}else{g.fillStyle=c;g.fill()}}
+ g.lineJoin='round';g.lineCap='round'
+ if(!alt){
+ g.fillStyle='#bbd19e';g.fillRect(-268,-376,500,800);poly(D.boundary,'#c3d99e')
+ for(let [x,y,h] of D.trees)circle(x,y,h*.64,'#517c4426')
+ for(let [n,p] of D.build)line([...p,p[0]],'#dedac7',10)
+ for(let p of D.parking){
+ poly(p,'#a9b1b2');g.save();g.clip();g.translate(...p[0]);g.rotate(-.15)
+ for(let j=-160;j<160;j+=16)for(let i=-100;i<100;i+=3){
+ line([[i,j],[i,j+5],[i+3,j+5]],'#f7f4e6',.24)
+ if(rand()<.32){g.fillStyle=['#e2e8e7','#667780','#faf8f1','#65717b','#9b6460'][Math.floor(5*rand())];g.fillRect(i+.5,j+.4,2,4)}}
+ g.restore()}
+ }else{
+ const ramp=['#317da0','#59bba9','#d7df90','#f4b569','#bd5342'].map(c=>new T.Color(c))
+ let im=g.createImageData(cv.width,cv.height),c=new T.Color()
+ for(let y=0,k=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){
+ let h=H(x/3-268,y/3-376),v=clamp((h-70)/17.5,0,3.999),i=Math.floor(v)
+ c.copy(ramp[i]).lerp(ramp[i+1],v-i).convertLinearToSRGB()
+ im.data[k++]=c.r*255;im.data[k++]=c.g*255;im.data[k++]=c.b*255;im.data[k++]=255}
+ g.putImageData(im,0,0)
+ }
+ g.globalAlpha=alt?.52:1
+ for(let edge of [true,false])for(let [p,w] of D.roads)line(p,edge?'#edebdc':'#919c9d',w+(edge?3:0))
+ for(let [p,w] of D.roads)if(w>9){g.setLineDash([5,4]);line(p,'#f9f4d8',.6);g.setLineDash([])}
+ for(let [sport,p] of D.fields){
+ if(sport==='track'){poly(p,'#c97a61');line([...p,p[0]],'#f5c7ae',.65);continue}
+ let soccer=sport==='soccer';poly(p,soccer?'#68a46a':'#52978d')
+ if(soccer){g.save();g.translate(-26,86);g.rotate(.026)
+ for(let i=0;i<10;i+=2){g.fillStyle='#7db475';g.fillRect(0,i*10,64,10)}
+ g.lineWidth=.68;g.strokeStyle='white';g.strokeRect(2,2,60,96);g.strokeRect(14,2,36,15);g.strokeRect(14,83,36,15);g.strokeRect(24,2,16,5);g.strokeRect(24,93,16,5);circle(32,50,8.5,'white',.7);line([[2,50],[62,50]],'white',.7);g.restore()}
+ else {line([...p,p[0]],'#fff',.5);if(p.length==4)line([0,3].map(i=>[(p[i][0]+p[i==0?1:2][0])/2,(p[i][1]+p[i==0?1:2][1])/2]),'white',.4)}
+ }
+ g.globalAlpha=1
+ if(alt){g.setLineDash([5,3]);line([...D.boundary,D.boundary[0]],'#fff',1.4)}
+ let tex=new T.CanvasTexture(cv);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;return tex
+}
+const baseMap=paint(false),land=make(ground,lam(0xffffff,{map:baseMap}))
+let heat
+const wall=[],colors=[]
+function side(i,j){
+ const a=new V().fromBufferAttribute(pos,i),b=new V().fromBufferAttribute(pos,j)
+ let u=a.y,v=b.y
+ for(const [low,col] of [[2,'#879967'],[4,'#cabc9f'],[10,'#d6cfb9'],[11,'#c0b699'],[999,'#ded9c9']]){
+ let y=Math.max(57,a.y-low),z=Math.max(57,b.y-low)
+ wall.push(a.x,u,a.z,b.x,v,b.z,a.x,y,a.z,a.x,y,a.z,b.x,v,b.z,b.x,z,b.z)
+ for(let k=0;k<6;k++)colors.push(...new T.Color(col).toArray())
+ u=y;v=z
+ }}
+for(let i=0;i<125;i++){side(i,i+1);side(25200+i,25201+i)}
+for(let i=0;i<25200;i+=126){side(i,i+126);side(i+125,i+251)}
+let sides=new T.BufferGeometry()
+sides.setAttribute('position',new T.Float32BufferAttribute(wall,3));sides.setAttribute('color',new T.Float32BufferAttribute(colors,3));sides.computeVertexNormals();make(sides,lam(0xffffff,{vertexColors:true,side:T.DoubleSide}))
+const shadow=make(new T.PlaneGeometry(2000,2000).rotateX(-Math.PI/2),new T.ShadowMaterial({opacity:.115}));shadow.position.y=49
+land.castShadow=true
+const contour=[]
+for(let k=0;k<ground.index.count;k+=3){
+ const tri=[0,1,2].map(j=>new V().fromBufferAttribute(pos,ground.index.array[k+j]))
+ for(let h=70;h<=140;h+=5)tri.forEach((a,i)=>{let b=tri[(i+1)%3];if((a.y<h)!=(b.y<h))contour.push(mix(a.x,b.x,(h-a.y)/(b.y-a.y)),h+.32,mix(a.z,b.z,(h-a.y)/(b.y-a.y)))})
+}
+const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute(contour,3))
+const contours=new T.LineSegments(cg,new T.LineBasicMaterial({color:0x293e37,transparent:true,opacity:.46}));scene.add(contours);contours.visible=false
+const trees=new T.Group();scene.add(trees)
+function instances(geo,list,parent){
+ let mesh=new T.InstancedMesh(geo,lam(0xffffff),list.length),obj=new T.Object3D()
+ list.forEach(([x,y,z,w,h,d,angle,col],i)=>{obj.position.set(x,y,z);obj.rotation.y=angle;obj.scale.set(w,h,d);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(col))})
+ mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh);return mesh
+}
+const crowns=[],trunks=[],pines=[]
+for(let [x,z,h] of D.trees){
+ let y=H(x,z),w=h*(.29+rand()*.19)
+ trunks.push([x,y+h*.16,z,.7,h*.65,.7,0,'#856a4a'])
+ if(rand()<.22)pines.push([x,y+h*.56,z,w*.82,h,w*.82,rand()*6,'#39765b'])
+ else crowns.push([x,y+h*.65,z,w,h*.46,w,rand()*6,['#6b995a','#84ae59','#9ab962','#478663','#71a76a','#abc36c','#418364'][Math.floor(rand()*7)]])
+}
+instances(new T.DodecahedronGeometry(1),crowns,trees);instances(new T.BoxGeometry(),trunks,trees);instances(new T.ConeGeometry(1,1,7),pines,trees)
+const objects=[],places=[],arch=new T.Group();scene.add(arch)
+function place(n,x,z,h){
+ const a=document.createElement('button');a.className='pin'+(n==='정문'?' gate':'');a.innerText=n;el('labels').append(a)
+ const item={n,x,z,h,a};a.onclick=()=>select(item);places.push(item);return item
+}
+const gate=place('정문',181,-174,12),stadium=place('종합운동장',5,138,0)
+let fixtures=[]
+for(let z of [-191,-178,-162]){fixtures.push([181,H(181,z)+5,z,5,12,4,0,'#b97c62'],[181,H(181,z)+11,z,6,1,5,0,'#fff2db'])}
+fixtures.push([181,89,-176,3,1.5,32,0,'#eadcc5'])
+const gates=instances(new T.BoxGeometry(),fixtures,arch);gates.userData.place=gate;objects.push(gates)
+for(let [n,p,f,y] of D.build){
+ let center=new T.Shape(p.map(([x,z])=>new T.Vector2(x,-z))),tower=f>=15,height=f*3.65+1
+ let box=new T.Box2().setFromPoints(p.map(([x,z])=>new T.Vector2(x,z))).getCenter(new T.Vector2())
+ let item=n==='행정관 타워'?places.find(q=>q.n==='행정관'):place(n,box.x,box.y,height)
+ if(n==='행정관 타워')Object.assign(item,{x:box.x,z:box.y,h:height})
+ let geo=new T.ExtrudeGeometry(center,{depth:height+3,bevelEnabled:false}).rotateX(-Math.PI/2)
+ let body=make(geo,lam(tower?'#af6851':'#c68b69'),arch);body.position.y=y-3;body.castShadow=true
+ let details=[]
+ for(let i=0;i<p.length;i++){
+ let [x,z]=p[i],[u,v]=p[(i+1)%p.length],length=Math.hypot(x-u,z-v),rot=-Math.atan2(v-z,u-x)
+ function strip(t,level,width,high,depth,color){details.push([mix(x,u,t),y+level,mix(z,v,t),width,high,depth,rot,color])}
+ strip(.5,height+.45,length+.6,1,.95,'#fff5db')
+ strip(.5,height-1.2,length,.56,.72,'#e9d8bd')
+ strip(.5,.7,length,1.6,.55,'#d7cfbb')
+ let count=Math.floor(length/3.75)
+ if(count<1)continue
+ for(let j=0;j<count;j++){
+ let t=(j+.5)/count
+ if(j%3===0)strip(j/count,height*.5,.54,height,1,'#efd7b7')
+ for(let k=0;k<f;k++){
+ let win=k===0&&j===Math.floor(count/2)
+ strip(t,k*3.65+(win?1.62:2.23),length/count*(tower?.76:.68),win?3.2:1.88,.38,rand()>.24?'#476476':'#739099')
+ }
+ }
+ if(tower&&length>14)for(let j=0;j<=length-2;j+=12){strip((j+1)/length,height+1.55,1.7,3.3,1.8,'#f3e3cf');strip((j+1)/length,height+3.4,1,.8,1,'#f4edde')}
+ }
+ if(n==='호심관'||n==='행정관 타워'||n==='호심기념도서관'||n==='성실관'||n==='매원관'){
+ details.push([box.x,y+height+1.5,box.y,12,3,7,0,'#e6decb'],[box.x,y+height+3.25,box.y,13,.6,8,0,'#a3b3b0'])
+ }
+ let roof=make(new T.ShapeGeometry(center).rotateX(-Math.PI/2),lam(n==='체육관'?'#92b7ae':'#e2e2d8'),arch);roof.position.y=y+height+.07
+ let trim=instances(new T.BoxGeometry(),details,arch)
+ item.meshes??=[]
+ for(let mesh of [body,roof,trim]){mesh.userData.place=item;objects.push(mesh);item.meshes.push(mesh)}
+}
+const path=[new V(...[D.route[0][0],0,D.route[0][1]])],dist=[0]
+for(let [x,z] of D.route.slice(1)){
+ let a=path.at(-1),b=new V(x,0,z),length=a.distanceTo(b),num=Math.ceil(length/2)
+ for(let i=1;i<=num;i++){path.push(a.clone().lerp(b,i/num));dist.push(dist.at(-1)+length/num)}
+}
+path.forEach(p=>p.y=H(p.x,p.z)+1)
+let route=make(new T.TubeGeometry(new T.CurvePath().copy(Object.assign(new T.CurvePath(),{curves:path.slice(1).map((b,i)=>new T.LineCurve3(path[i],b))})),path.length,1.6,6),new T.MeshBasicMaterial({color:0xf15b28}))
+route.visible=false
+let point=make(new T.SphereGeometry(4),new T.MeshBasicMaterial({color:0xff692b}));point.visible=false
+const start=Math.round(path[0].y-1),end=Math.round(path.at(-1).y-1),total=dist.at(-1)
+el('start').innerText=start+' m';el('end').innerText=end+' m';el('rise').innerText='↗ +'+(end-start)+' m';el('distance').innerText='약 '+Math.round(total)+' m'
+let plot=path.map((p,i)=>[4+222*dist[i]/total,49-40*(p.y-1-start)/(end-start)]),line='M'+plot.join(' L')
+el('graph').innerHTML='<defs><linearGradient id="grad" x2="0" y2="1"><stop stop-color="#58c89b" stop-opacity=".55"/><stop offset="1" stop-color="#58c89b" stop-opacity=".04"/></linearGradient></defs><path d="'+line+' V55 H4Z" fill="url(#grad)"/><path d="'+line+'" stroke="#168065" stroke-width="2.2" fill="none"/>'+[plot[0],plot.at(-1)].map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="3.4" fill="#168065"/>').join('')+'<circle id="dot" r="4" fill="#ed632f" cy="-10"/>'
+let controls=new OrbitControls(camera,canvas)
+controls.enableDamping=true;controls.dampingFactor=.14;controls.minPolarAngle=.001;controls.maxPolarAngle=1.42;controls.screenSpacePanning=false;controls.minZoom=.6;controls.maxZoom=8
+let W,Ht,span,tween,alt=false,names=true,selected=null,needs=true,viewRoute=false
+function layout(){
+ W=innerWidth;Ht=innerHeight;r.setSize(W,Ht)
+ span=Math.max(940*Ht/W,675)
+ if(W<700&&Ht>W)span=Math.max(625*Ht/W,1080)
+ Object.assign(camera,{left:-span*W/Ht/2,right:span*W/Ht/2,top:span/2,bottom:-span/2})
+ camera.updateProjectionMatrix();needs=true
+}
+function go(x,z,y,az,polar,zoom,instant=false){
+ let from=controls.getAzimuthalAngle(),delta=az-from
+ tween={time:performance.now(),speed:instant||matchMedia('(prefers-reduced-motion: reduce)').matches?0:590,a:from,b:from+Math.atan2(Math.sin(delta),Math.cos(delta)),p:controls.getPolarAngle(),q:polar,from:controls.target.clone(),to:new V(x,y,z),s:camera.zoom,t:zoom}
+ needs=true
+}
+function home(instant=false){
+ clear();let mobile=W<700&&Ht>W
+ go(-18,24,98,mobile?.09:1.29,mobile?.54:.83,1,instant)
+}
+layout();home(true)
+window.onresize=()=>{let portrait=W<700&&Ht>W;layout();if(portrait!==(W<700&&Ht>W))home()}
+controls.addEventListener('change',()=>needs=true)
+controls.addEventListener('start',()=>{tween=null;hideSearch()})
+function refresh(){
+ camera.updateMatrixWorld();el('compass').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
+ const boxes=[],priority=['호심관','정문','종합운동장','행정관','호심기념도서관','극기관','매원관','학생회관','전산관','탐진관','성실관','사임당관','체육관','인성관','백인관']
+ let rank=p=>p===selected?-1:priority.indexOf(p.n)
+ for(let p of [...places].sort((a,b)=>rank(a)-rank(b))){
+ let {n,x,z,h,a}=p,v=new V(x,H(x,z)+(alt?0:h),z).project(camera)
+ let l=(v.x+1)*W/2,t=(1-v.y)*Ht/2-15,w=n.length*(W<=820?11:13)/2+12
+ let hide=!names&&p!==selected||l<w||l>W-w||t<(W<=820?148:105)||t>Ht-38||boxes.some(([u,b,k])=>Math.abs(t-b)<42&&Math.abs(l-u)<w+k+5)
+ a.hidden=hide;if(hide)continue
+ a.style.left=l+'px';a.style.top=t+'px';a.classList.toggle('active',p===selected||(!selected&&n==='호심관'));boxes.push([l,t,w])
+ }
+ let ratio=Ht*camera.zoom/span,meters=[200,100,50,20,10,5].find(m=>m*ratio<126)||5
+ el('scale').style.width=meters*ratio+'px';el('scale').innerHTML='<span>'+meters+' m</span>'
+ r.render(scene,camera)
+}
+function tick(time){
+ requestAnimationFrame(tick)
+ if(tween){
+ let {a,b,p,q,time:start,speed,from,to,s,t}=tween,u=speed?clamp((time-start)/speed,0,1):1,k=u*u*(3-2*u)
+ controls.target.lerpVectors(from,to,k);camera.position.setFromSphericalCoords(1100,mix(p,q,k),mix(a,b,k)).add(controls.target);camera.zoom=mix(s,t,k);camera.updateProjectionMatrix();if(u>=1)tween=null;needs=true
+ }
+ controls.update()
+ if(needs){refresh();needs=false}
+}
+requestAnimationFrame(tick)
+function clear(){
+ selected=null;point.visible=false;el('detail').hidden=true;needs=true
+ for(let p of places)for(let m of p.meshes||[])m.material.emissive.setHex(0)
+}
+function select(p){
+ hideSearch();clear();selected=p
+ let {n,x,z,h}=p
+ for(let m of p.meshes||[])m.material.emissive.setHex(0x073c32)
+ detail(n,x,z)
+ go(x,z,H(x,z)+(alt?0:h*.35),controls.getAzimuthalAngle(),alt?.37:.99,W<700?2.9:2.55)
+}
+function detail(n,x,z){
+ let y=Math.round(H(x,z)),lat=(35.106-z/110940).toFixed(6),lon=(126.895+x/91170).toFixed(6)
+ let b=el('detail');b.hidden=false;b.innerHTML='<button class="close" title="닫기">'+icon('close')+'</button><b>'+n+'</b>추정 표고 약 '+y+' m　·　정문 대비 '+(y>start?'+':'')+(y-start)+' m<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+lat+','+lon+'">Google 지도에서 위치 보기 ↗</a>'
+ b.querySelector('button').onclick=clear
+}
+function mode(value){
+ alt=value;clear();trees.visible=arch.visible=!alt;contours.visible=alt;land.material.map=alt?(heat??=paint(true)):baseMap
+ el('legend').hidden=!alt;el('profile').hidden=alt
+ el('normal').setAttribute('aria-pressed',!alt);el('alt').setAttribute('aria-pressed',alt)
+ r.shadowMap.needsUpdate=true;needs=true
+}
+el('normal').onclick=()=>mode(false);el('alt').onclick=()=>mode(true)
+el('home').onclick=()=>home();el('names').onclick=e=>{names=!names;e.currentTarget.setAttribute('aria-pressed',names);needs=true}
+function relative(az=controls.getAzimuthalAngle(),p=controls.getPolarAngle(),z=camera.zoom){let {x,y,z:b}=controls.target;go(x,b,y,az,p,z)}
+el('north').onclick=()=>relative(0);el('top').onclick=()=>relative(undefined,controls.getPolarAngle()<.1?.83:.001)
+function zoom(k){relative(undefined,undefined,clamp((tween?.t||camera.zoom)*k,.6,8))}
+el('plus').onclick=()=>zoom(1.33);el('minus').onclick=()=>zoom(1/1.33)
+el('info').onclick=()=>$('dialog').showModal();$('dialog .close').onclick=()=>$('dialog').close()
+el('showRoute').onclick=()=>{viewRoute=!viewRoute;route.visible=viewRoute;el('showRoute').setAttribute('aria-pressed',viewRoute);if(viewRoute){clear();go(85,-112,93,W<700?.15:1.18,.63,W<700?1.6:1.95)}else home()}
+el('graph').onpointermove=e=>{
+ let rect=e.currentTarget.getBoundingClientRect(),i=Math.round(clamp(((e.clientX-rect.left)/rect.width*230-4)/222,0,1)*(path.length-1))
+ point.position.copy(path[i]);point.visible=true;route.visible=true;needs=true
+ el('dot').setAttribute('cx',plot[i][0]);el('dot').setAttribute('cy',plot[i][1]);el('distance').innerText=Math.round(dist[i])+' m 지점 · '+Math.round(path[i].y-1)+' m'
+}
+el('graph').onpointerleave=()=>{point.visible=false;route.visible=viewRoute;needs=true;el('dot').setAttribute('cy',-10);el('distance').innerText='약 '+Math.round(total)+' m'}
+let input=el('query'),results=el('results')
+function search(){
+ results.hidden=false;results.replaceChildren()
+ for(let p of places.filter(p=>p.n.includes(input.value.trim())).sort((a,b)=>a.n.localeCompare(b.n,'ko'))){
+ let btn=document.createElement('button');btn.innerHTML=p.n+'<span>약 '+Math.round(H(p.x,p.z))+' m</span>';btn.onclick=()=>select(p);results.append(btn)
+ }
+ if(!results.childElementCount)results.innerHTML='<p>　일치하는 장소가 없습니다.</p>'
+}
+function hideSearch(){results.hidden=true;input.blur();input.value=''}
+input.oninput=input.onfocus=search
+input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)results.querySelector('button')?.click()}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.search'))hideSearch()})
+document.onkeydown=e=>{if($('dialog').open)return;if(e.key==='Escape'){hideSearch();clear()}if(e.key==='/'&&e.target!==input){e.preventDefault();input.focus()}}
+let down,ids=new Set(),ray=new T.Raycaster()
+canvas.addEventListener('pointerdown',e=>{ids.add(e.pointerId);down=ids.size===1?[e.clientX,e.clientY]:null})
+canvas.addEventListener('pointercancel',e=>{ids.delete(e.pointerId);down=null})
+canvas.addEventListener('pointerup',e=>{
+ ids.delete(e.pointerId);if(!down||e.button!==0||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return
+ ray.setFromCamera(new T.Vector2(e.clientX/W*2-1,1-e.clientY/Ht*2),camera)
+ let hit=ray.intersectObjects(alt?[land]:[land,...objects],false)[0]
+ clear();if(!hit)return
+ if(hit.object.userData.place)return select(hit.object.userData.place)
+ let {x,z}=hit.point
+ if(!alt&&Math.abs(x-5)<36&&Math.abs(z-138)<60)return select(stadium)
+ if(alt){point.position.copy(hit.point);point.visible=true;detail('선택한 지점',x,z)}
+})
