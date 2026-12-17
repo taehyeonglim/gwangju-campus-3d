@@ -1,3 +1,5 @@
+import { makeBank } from "./bank.js";
+import { makeSection } from "./section.js";
 import { buildWalk } from "./walk.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -63,13 +65,21 @@ let seed = 941,
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 const clamp = (a, b, c) => Math.max(b, Math.min(a, c)),
   mix = (a, b, t) => a + (b - a) * t;
+// Sample the same triangular faces as the terrain mesh. A bilinear surface
+// can diverge from the actual cut at the sharp crest behind Jeonsan Hall.
 function H(x, z) {
-  let u = clamp((x + 268) / 4, 0, 124.9999),
-    v = clamp((z + 376) / 4, 0, 199.9999),
-    i = Math.floor(u) + 126 * Math.floor(v),
+  const u = clamp((x + 268) / 4, 0, 125),
+    v = clamp((z + 376) / 4, 0, 200);
+  const col = Math.min(124, Math.floor(u)),
+    row = Math.min(199, Math.floor(v));
+  const a = u - col,
+    b = v - row,
+    i = col + 126 * row,
     h = D.h;
   return (
-    mix(mix(h[i], h[i + 1], u % 1), mix(h[i + 126], h[i + 127], u % 1), v % 1) /
+    (a + b <= 1
+      ? h[i] * (1 - a - b) + h[i + 1] * a + h[i + 126] * b
+      : h[i + 127] * (a + b - 1) + h[i + 1] * (1 - b) + h[i + 126] * (1 - a)) /
     10
   );
 }
@@ -245,8 +255,19 @@ function paint(alt) {
   tex.anisotropy = 8;
   return tex;
 }
+// Darker ground on the banks separates the two level sites even in full sun.
+const slopes = [];
+for (let i = 0; i < pos.count; i++) {
+  const x = pos.getX(i),
+    z = pos.getZ(i);
+  const g =
+    Math.hypot(H(x + 2, z) - H(x - 2, z), H(x, z + 2) - H(x, z - 2)) / 4;
+  const v = clamp((g - 0.1) * 1.55, 0, 1);
+  slopes.push(1 - 0.58 * v, 1 - 0.33 * v, 1 - 0.39 * v);
+}
+ground.setAttribute("color", new T.Float32BufferAttribute(slopes, 3));
 const baseMap = paint(false),
-  land = make(ground, lam(0xffffff, { map: baseMap }));
+  land = make(ground, lam(0xffffff, { map: baseMap, vertexColors: true }));
 let heat;
 const wall = [],
   colors = [];
@@ -301,7 +322,10 @@ let sides = new T.BufferGeometry();
 sides.setAttribute("position", new T.Float32BufferAttribute(wall, 3));
 sides.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
 sides.computeVertexNormals();
-make(sides, lam(0xffffff, { vertexColors: true, side: T.DoubleSide }));
+const cliff = make(
+  sides,
+  lam(0xffffff, { vertexColors: true, side: T.DoubleSide }),
+);
 const shadow = make(
   new T.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2),
   new T.ShadowMaterial({ opacity: 0.115 }),
@@ -426,6 +450,7 @@ for (let [radius, ht, col] of [
     lam(col),
     arch,
   );
+  piece.userData.foundation = poolY;
   piece.position.set(
     -5,
     poolY + ht / 2 + (radius == 9 ? -0.6 : radius == 8 ? 0.6 : 0.9),
@@ -541,13 +566,15 @@ for (let [n, p, f, y] of D.build) {
   let trim = instances(new T.BoxGeometry(), details, arch);
   item.meshes ??= [];
   for (let mesh of [body, roof, trim]) {
+    mesh.userData.foundation = y;
     mesh.userData.place = item;
     objects.push(mesh);
     item.meshes.push(mesh);
   }
 }
 // Elevated circulation and steps follow the grade between the two campus levels.
-const civil = [];
+const civil = [],
+  crossings = [];
 function beam(a, b, width, depth, elev, color) {
   let [x, z] = a,
     [u, v] = b;
@@ -562,7 +589,7 @@ function beam(a, b, width, depth, elev, color) {
     color,
   ]);
 }
-function bridge(a, b, level, glass) {
+function bridge(a, b, level, glass, siteA, siteB) {
   beam(a, b, 3.6, 0.8, level, "#d0c5b1");
   if (glass) {
     beam(a, b, 3.15, 2.9, level + 1.8, "#668b94");
@@ -590,25 +617,56 @@ function bridge(a, b, level, glass) {
       ]);
     }
   }
+  const deck = instances(new T.BoxGeometry(), civil.splice(0), arch);
+  deck.matrixAutoUpdate = false;
+  const supports = [];
   for (let k of [0.28, 0.68]) {
     const x = mix(a[0], b[0], k),
       z = mix(a[1], b[1], k),
       floor = H(x, z);
-    if (level - floor > 1.5)
-      civil.push([
-        x,
-        (level + floor) / 2 - 0.3,
-        z,
-        1.1,
-        level - floor + 0.6,
-        1.1,
-        0,
-        "#d6d1bc",
-      ]);
+    if (level - floor > 1.5) {
+      const pier = make(new T.BoxGeometry(1.1, 1, 1.1), lam(0xd6d1bc), arch);
+      pier.castShadow = true;
+      supports.push({ pier, x, z, floor, k });
+    }
   }
+  // Both ends stay on the same storeys when the sites move. Shear the
+  // deck along its axis and extend the piers down to the displayed slope.
+  function position(k) {
+    const liftA = (siteA - start) * (k - 1),
+      liftB = (siteB - start) * (k - 1);
+    const dx = ((b[0] - a[0]) * (liftB - liftA)) / (len * len);
+    const dz = ((b[1] - a[1]) * (liftB - liftA)) / (len * len);
+    deck.matrix.set(
+      1,
+      0,
+      0,
+      0,
+      dx,
+      1,
+      dz,
+      liftA - dx * a[0] - dz * a[1],
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+    );
+    deck.matrixWorldNeedsUpdate = true;
+    for (const { pier, x, z, floor, k: t } of supports) {
+      const base = start + (floor - start) * k - 0.6;
+      const head = level + mix(liftA, liftB, t);
+      pier.scale.y = Math.max(0.1, head - base);
+      pier.position.set(x, (head + base) / 2, z);
+    }
+  }
+  crossings.push(position);
 }
-bridge([46, 21], [44, -12], 118, true);
-bridge([48, -25], [94, -17], 108, false);
+bridge([46, 21], [44, -12], 118, true, 105, 103);
+bridge([48, -25], [94, -17], 108, false, 103, 89);
 function stairs(x1, z1, x2, z2, width) {
   const n = Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.38);
   for (let i = 0; i < n; i++) {
@@ -622,7 +680,9 @@ function stairs(x1, z1, x2, z2, width) {
 }
 stairs(61, 27, 104, 17, 5.2);
 
-instances(new T.BoxGeometry(), civil, arch);
+const roadworks = instances(new T.BoxGeometry(), civil, arch);
+const bank = makeBank(H);
+arch.add(bank);
 // Keep the endpoints, stair markers and labels inside the unobscured map area.
 function walkOverview(instant) {
   const portrait = W <= 960 && Ht > W,
@@ -695,6 +755,9 @@ const walk = buildWalk(
   },
   () => {
     mode(false);
+    applyHeight(1);
+    setPlaceCaptions();
+    el("sliceTools").hidden = true;
     el("normal").setAttribute("aria-pressed", "false");
     el("profile").hidden = true;
   },
@@ -741,7 +804,8 @@ const walk = buildWalk(
     needs = true;
   },
 );
-el("walk").onclick = () => walk.start();
+el("walk").onclick = () =>
+  walk.start(compareMode ? towardsField() : walk.active && walk.field);
 const path = [new V(...[D.route[0][0], 0, D.route[0][1]])],
   dist = [0];
 for (let [x, z] of D.route.slice(1)) {
@@ -814,9 +878,10 @@ let W,
   needs = true,
   viewRoute = false;
 function layout() {
-  W = innerWidth;
-  Ht = innerHeight;
-  r.setSize(W, Ht);
+  // A canvas still sized for landscape must not dictate the next viewport.
+  W = document.documentElement.clientWidth;
+  Ht = document.body.clientHeight || innerHeight;
+  r.setSize(W, Ht, false);
   span = Math.max((988 * Ht) / W, 699);
   if (W < 700 && Ht > W) span = Math.max((625 * Ht) / W, 1230);
   Object.assign(camera, {
@@ -854,14 +919,23 @@ function home(instant = false) {
   el("showRoute").setAttribute("aria-pressed", false);
   clear();
   let mobile = W < 700 && Ht > W;
-  go(-18, 24, 98, mobile ? 0.09 : 1.29, mobile ? 0.54 : 0.83, 1, instant);
+  go(
+    -18,
+    24,
+    displayGround(104),
+    mobile ? 0.15 : 1.365,
+    mobile ? 0.62 : 1.025,
+    mobile ? 1.05 : 1.085,
+    instant,
+  );
 }
 
 window.onresize = () => {
   let portrait = W < 700 && Ht > W;
   layout();
   if (walk.active) walk.resize();
-  else if (compareMode) focusPair(true);
+  else if (compareMode) focusPair(true, false);
+  else if (!alt && campusScale === 2 && !selected) terraceView(true);
   else if (portrait !== (W < 700 && Ht > W)) home();
 };
 controls.addEventListener("change", () => (needs = true));
@@ -879,6 +953,10 @@ function refresh() {
   walk.scale((Ht * camera.zoom) / span, camera, W, Ht);
   el("compass").style.transform =
     "rotate(" + controls.getAzimuthalAngle() + "rad)";
+  if (section.active) {
+    section.draw(r, camera, W, Ht, names);
+    return;
+  }
   const boxes = [];
   for (let { tag, sphere } of markers)
     if (sphere.visible) {
@@ -918,16 +996,19 @@ function refresh() {
     p === selected ? -1 : featured.includes(p) ? -2 : priority.indexOf(p.n);
   for (let p of [...places].sort((a, b) => rank(a) - rank(b))) {
     let { n, x, z, h, a } = p,
-      v = new V(x, H(x, z) + (alt ? 0 : h), z).project(camera);
+      v = new V(x, displayGround(H(x, z)) + (alt ? 0 : h), z).project(camera);
     let l = ((v.x + 1) * W) / 2,
       t = ((1 - v.y) * Ht) / 2 - 15,
-      w = (compareMode ? 23 : 0) + (n.length * (W <= 820 ? 11 : 13)) / 2 + 12;
+      w =
+        (p.a.childElementCount ? (W <= 820 ? 18 : 23) : 0) +
+        (n.length * (W <= 820 ? 11 : 13)) / 2 +
+        12;
     let hide =
       (walk.active &&
         (walk.view !== "all" ||
           !["정문", "호심관", "종합운동장"].includes(n))) ||
       (compareMode &&
-        !["호심관", "인성관", "전산관", "종합운동장"].includes(n)) ||
+        !["호심관", "인성관", "전산관", "종합운동장", "정문"].includes(n)) ||
       (camera.zoom < 1.2 && rank(p) >= (W < 700 ? 7 : 10)) ||
       (alt && samples.length === 2) ||
       (!names && p !== selected) ||
@@ -950,7 +1031,9 @@ function refresh() {
         ? featured.includes(p)
         : walk.active
           ? n === (walk.field ? "종합운동장" : "호심관")
-          : p === selected || (!selected && n === "호심관"),
+          : p === selected ||
+            (!selected &&
+              (n === "호심관" || (displayFactor === 2 && n === "종합운동장"))),
     );
     boxes.push([l, t, w]);
   }
@@ -1008,7 +1091,7 @@ function select(p) {
   go(
     x,
     z,
-    H(x, z) + (alt ? 0 : h * 0.35),
+    displayGround(H(x, z)) + (alt ? 0 : h * 0.35),
     controls.getAzimuthalAngle(),
     alt ? 0.37 : 0.99,
     W < 700 ? 2.9 : 2.55,
@@ -1052,25 +1135,61 @@ function detail(n, x, z) {
 function mode(value, compare = false) {
   if (walk.active) {
     walk.stop();
-    if (!compare) replaceViewHash("");
+    if (!compare && location.hash.startsWith("#walk-")) replaceViewHash("");
   }
 
   for (const m of cuts) m.visible = false;
   compareMode = compare;
   el("comparison").hidden = !compare;
-  if (!compare && (location.hash === "#relief" || location.hash === "#field"))
-    replaceViewHash("");
+  if (!compare) {
+    section.clear();
+    document.body.classList.remove("sliced", "developed");
+    developed = null;
+    controls.maxZoom = 8;
+    if (camera.zoom > 8) {
+      camera.zoom = 3;
+      camera.updateProjectionMatrix();
+    }
+  }
+  el("sliceTools").hidden = value;
+  el("sliceSwitch").hidden = !compare;
+  el("scaleSwitch").hidden = false;
+  applyHeight(value || compare ? 1 : campusScale);
+  if (!compare) scaleButtons(campusScale);
+  if (!compare && value && location.hash === "#terrace") replaceViewHash("");
+  if (!compare && compareHashes.includes(location.hash))
+    replaceViewHash(!value && campusScale === 2 ? "#terrace" : "");
 
   el("relief").setAttribute("aria-pressed", compare);
+  setPlaceCaptions(value, compare);
+  updateMode(value, compare);
+}
+function setPlaceCaptions(value = false, compare = false) {
+  const relief = !value && !compare && displayFactor === 2;
   for (const p of places) {
     p.a.replaceChildren(p.n);
-    if (compare && ["호심관", "인성관", "전산관", "종합운동장"].includes(p.n)) {
+    if (
+      relief &&
+      ["정문", "호심관", "종합운동장", "전산관", "인성관"].includes(p.n)
+    ) {
+      const span = document.createElement("span");
+      span.innerText =
+        p.n === "정문"
+          ? "기준"
+          : "+" + (Math.round(H(p.x, p.z)) - start) + " m";
+      p.a.appendChild(span);
+    }
+    if (
+      compare &&
+      ["호심관", "인성관", "전산관", "종합운동장", "정문"].includes(p.n)
+    ) {
       const span = document.createElement("span");
       span.innerText = Math.round(H(p.x, p.z)) + " m";
       p.a.append(span);
     }
   }
-
+}
+function updateMode(value, compare) {
   alt = value;
   clear();
   viewRoute = false;
@@ -1079,6 +1198,8 @@ function mode(value, compare = false) {
   trees.visible = arch.visible = !alt;
   contours.visible = alt;
   land.material.map = alt ? (heat ??= paint(true)) : baseMap;
+  land.material.vertexColors = !alt;
+  land.material.needsUpdate = true;
   el("legend").hidden = !alt;
   el("profile").hidden = alt || compare;
   el("normal").setAttribute("aria-pressed", !alt && !compare);
@@ -1089,19 +1210,33 @@ function mode(value, compare = false) {
 const pairs = [
   ["인성관", "호심관"],
   ["전산관", "종합운동장"],
+  ["정문", "종합운동장"],
+  ["정문", "호심관"],
+  ["정문", "종합운동장"],
+  ["정문", "호심관"],
 ].map((pair) => pair.map((n) => places.find((p) => p.n === n)));
-const cuts = pairs.map(([a, b]) => {
-  const vertices = Array.from({ length: 140 }, (_, i) => {
-    const t = i / 139,
+const compareHashes = [
+  "#relief",
+  "#field",
+  "#hill",
+  "#hosim",
+  "#climb-field",
+  "#climb-hosim",
+];
+const section = makeSection(H, baseMap);
+let magnification = 2;
+const cuts = pairs.slice(0, 4).map(([a, b]) => {
+  const vertices = Array.from({ length: 220 }, (_, i) => {
+    const t = i / 219,
       x = mix(a.x, b.x, t),
       z = mix(a.z, b.z, t);
-    return new V(x, H(x, z) + 0.85, z);
+    return new V(x, H(x, z) + 0.68, z);
   });
-  const group = new T.Group();
   const path = new T.CatmullRomCurve3(vertices);
+  const group = new T.Group();
   const ribbon = make(
-    new T.TubeGeometry(path, 140, 0.82, 6),
-    new T.MeshBasicMaterial({ color: 0xea5b21 }),
+    new T.TubeGeometry(path, 220, 0.98, 6),
+    new T.MeshBasicMaterial({ color: 0xe85916 }),
     group,
   );
   const hidden = new T.Line(
@@ -1123,39 +1258,178 @@ const cuts = pairs.map(([a, b]) => {
   scene.add(group);
   return group;
 });
-function focusPair(instant = false) {
-  cuts.forEach((m, i) => (m.visible = i === pairIndex));
-  const [a, b] = pairs[pairIndex],
-    low = Math.round(H(a.x, a.z)),
+// Scale only the land relief about the gate elevation. Building envelopes and
+// tree crowns move as rigid objects, so a change of scale does not add floors.
+let campusScale = 1,
+  displayFactor = 1;
+const displayGround = (h) => start + (h - start) * displayFactor;
+for (const align of crossings) align(1);
+const movable = [];
+for (const item of places) {
+  for (const obj of item.meshes || []) {
+    const site = obj.userData.foundation ?? H(item.x, item.z);
+    movable.push({ obj, site, y: obj.position.y });
+  }
+}
+for (const obj of arch.children) {
+  if (obj.userData.foundation !== undefined && !obj.userData.place?.meshes)
+    movable.push({ obj, site: obj.userData.foundation, y: obj.position.y });
+}
+const plantSets = trees.children.map((mesh) => {
+  const fixed = mesh.instanceMatrix.array.slice();
+  const site = Array.from({ length: mesh.count }, (_, i) =>
+    H(fixed[i * 16 + 12], fixed[i * 16 + 14]),
+  );
+  return { mesh, fixed, site };
+});
+function applyHeight(k) {
+  if (displayFactor === k) return;
+  displayFactor = k;
+  for (const mesh of [land, cliff, bank, roadworks, route, ...cuts]) {
+    mesh.scale.y = k;
+    mesh.position.y = start * (1 - k);
+  }
+  shadow.position.y = displayGround(49);
+  for (const { obj, site, y } of movable)
+    obj.position.y = y + (site - start) * (k - 1);
+  for (const { mesh, fixed, site } of plantSets) {
+    const a = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i++) {
+      const j = i * 16 + 13;
+      a[j] = fixed[j] + (site[i] - start) * (k - 1);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
+  for (const align of crossings) align(k);
+  walk.setRelief(k, start);
+  r.shadowMap.needsUpdate = true;
+  needs = true;
+}
+function scaleButtons(v) {
+  el("naturalScale").setAttribute("aria-pressed", v === 1);
+  el("boostScale").setAttribute("aria-pressed", v === 2);
+}
+function chooseScale(k) {
+  if (compareMode) {
+    magnification = k;
+    focusPair(true, true, true);
+  } else if (!alt && !walk.active) {
+    campusScale = k;
+    scaleButtons(k);
+    applyHeight(k);
+    setPlaceCaptions();
+    replaceViewHash(k === 2 ? "#terrace" : "");
+    if (selected) select(selected);
+    else if (viewRoute)
+      go(
+        85,
+        -112,
+        displayGround(93),
+        W < 700 ? 0.15 : 1.18,
+        0.63,
+        W < 700 ? 1.6 : 1.95,
+      );
+    else terraceView();
+  }
+}
+function terraceView(instant = false) {
+  const small = W <= 820 && Ht > W;
+  const zoom = small
+    ? Math.min(span / 741, (span * W) / Ht / 370)
+    : Math.min(span / 405, (span * W) / Ht / 610);
+  go(
+    small ? 81 : 61,
+    small ? -14 : -2,
+    displayGround(91),
+    small ? 0.11 : 1.44,
+    small ? 0.92 : 1.06,
+    zoom,
+    instant,
+  );
+}
+
+let sliced = true,
+  developed = null,
+  probeValue = 0;
+const graph = el("cut");
+const towardsField = () => [1, 2, 4].includes(pairIndex);
+function profileHeight(t) {
+  const [a, b] = pairs[pairIndex];
+  if (developed) return developed.elevation(developed.length * t);
+  return H(mix(a.x, b.x, t), mix(a.z, b.z, t));
+}
+function focusPair(instant = false, rebuild = true, keepCamera = false) {
+  cuts.forEach((m, i) => (m.visible = !sliced && i === pairIndex));
+  const [a, b] = pairs[pairIndex];
+  const low = Math.round(H(a.x, a.z)),
     high = Math.round(H(b.x, b.z));
-  el("pairA").setAttribute("aria-pressed", pairIndex === 0);
-  el("pairB").setAttribute("aria-pressed", pairIndex === 1);
+  const main = pairIndex >= 2,
+    field = towardsField();
+  developed = pairIndex >= 4 ? walk.profile(field) : null;
+  if (developed) sliced = true;
+  const distance = developed?.length ?? Math.hypot(b.x - a.x, b.z - a.z);
+  el("sliceOff").textContent = developed ? "도보 지도 ↗" : "지도";
+  el("cut").setAttribute(
+    "aria-label",
+    developed
+      ? "보행 경로를 거리 순서대로 펼친 단면"
+      : "두 지점을 잇는 직선의 지형 단면",
+  );
+  graph.setAttribute("role", sliced ? "slider" : "img");
+  graph.setAttribute("tabindex", sliced ? "0" : "-1");
+  if (sliced) {
+    graph.setAttribute("aria-valuemin", 0);
+    graph.setAttribute("aria-valuemax", Math.round(distance));
+    graph.setAttribute("aria-valuenow", 0);
+    graph.setAttribute("aria-valuetext", a.n + " · 표고 약 " + low + " m");
+  } else {
+    for (const attr of [
+      "aria-valuemin",
+      "aria-valuemax",
+      "aria-valuenow",
+      "aria-valuetext",
+    ])
+      graph.removeAttribute(attr);
+  }
+  probeValue = 0;
+  el("walkCut").setAttribute("aria-pressed", !!developed);
+  document.body.classList.toggle("developed", !!developed);
+  el("pairA").setAttribute("aria-pressed", !field);
+  el("pairB").setAttribute("aria-pressed", field);
+  el("pairA").textContent = main ? "정문 → 호심관" : "인성관 → 호심관";
+  el("pairB").textContent = main ? "정문 → 운동장" : "전산관 → 운동장";
+  el("fromGate").setAttribute("aria-pressed", main && !developed);
+  el("adjacent").setAttribute("aria-pressed", !main);
+  scaleButtons(magnification);
+  el("sliceOn").setAttribute("aria-pressed", sliced);
+  el("sliceOff").setAttribute("aria-pressed", !sliced);
+  el("scaleSwitch").hidden = false;
   el("heights").innerHTML =
     "<b>" +
-    a.n +
-    " " +
-    low +
-    " m</b><strong>약 +" +
-    (high - low) +
-    " m</strong><b>" +
     b.n +
     " " +
     high +
+    " m</b><strong>약 +" +
+    (high - low) +
+    " m</strong><b>" +
+    a.n +
+    " " +
+    low +
     " m</b>";
   el("length").textContent =
-    "수평 거리 약 " + Math.round(Math.hypot(b.x - a.x, b.z - a.z)) + " m";
-  const profile = Array.from({ length: 151 }, (_, i) => {
-    const k = i / 150;
-    return [
-      6 + 368 * k,
-      59 - (H(mix(a.x, b.x, k), mix(a.z, b.z, k)) - low) * 3,
-    ];
+    (developed ? "누적 수평 거리 약 " : "수평 거리 약 ") +
+    Math.round(distance) +
+    " m";
+  const profile = Array.from({ length: 221 }, (_, i) => {
+    const k = i / 220;
+    return [374 - 368 * k, 58 - ((profileHeight(k) - low) * 45) / (high - low)];
   });
-  const line = "M" + profile.join(" L");
+  const line = "M" + profile.reverse().join(" L");
   el("cut").innerHTML =
-    '<path d="M6 11H374M6 35H374M6 59H374" stroke="#c1d1ca" stroke-dasharray="3 4"/><path d="' +
+    '<path d="M6 13H374M6 35H374M6 58H374" stroke="#bddad1" stroke-dasharray="3 4"/><path d="' +
     line +
-    ' V68H6Z" fill="#b5e4d3" opacity=".72"/><path d="' +
+    'V68H6Z" fill="#badfd1" opacity=".82"/><path d="' +
     line +
     '" fill="none" stroke="#117662" stroke-linejoin="round" stroke-width="2.6"/>' +
     [profile[0], profile.at(-1)]
@@ -1163,38 +1437,172 @@ function focusPair(instant = false) {
         ([x, y]) =>
           '<circle cx="' + x + '" cy="' + y + '" r="4" fill="#116659"/>',
       )
-      .join("");
-  const mobile = W < 700 && Ht > W;
-  go(
-    60,
-    pairIndex ? 105 : 38,
-    pairIndex ? 84 : 94,
-    mobile ? 0.21 : 0.58,
-    mobile ? 0.84 : 1.04,
-    mobile ? 2.52 : Math.min(3.1, span / 293, (W * span) / Ht / 430),
-    instant,
-  );
+      .join("") +
+    '<circle id="slicePoint" r="4.5" fill="#e25b13" stroke="white" stroke-width="1.4" cy="-9"/>';
+  if (developed) {
+    for (const stair of developed.stairs) {
+      const coords = developed.parts.filter(
+        (p) => p.from >= stair.from - 0.001 && p.to <= stair.to + 0.001,
+      );
+      const line = coords
+        .flatMap((p) => [
+          [p.from, p.y],
+          [p.to, p.end],
+        ])
+        .map(([x, y]) => [
+          374 - (368 * x) / distance,
+          58 - ((y - low) * 45) / (high - low),
+        ]);
+      el("cut").insertAdjacentHTML(
+        "afterbegin",
+        '<path d="M' +
+          line.join(" L") +
+          " V68 H" +
+          line[0][0] +
+          'Z" fill="#f6cb9b"/>',
+      );
+      el("slicePoint").insertAdjacentHTML(
+        "beforebegin",
+        '<path d="M' +
+          line.join(" L") +
+          '" stroke="#d9560e" stroke-width="3.8" fill="none"/>',
+      );
+    }
+  }
+  document.body.classList.toggle("sliced", sliced);
+  controls.maxZoom = sliced ? 13 : 8;
+  el("sliceAlt").textContent = developed
+    ? "보행로 단면 · 추정값"
+    : sliced
+      ? "직선 단면 · 추정 표고"
+      : "직선 위치 · 추정 표고";
+  applyHeight(sliced ? 1 : magnification);
+  if (sliced) {
+    if (rebuild || !section.active)
+      section.make(a, b, pairIndex, magnification, developed, (from) =>
+        walk.start(field, "near", from),
+      );
+    section.probe(null);
+    if (!keepCamera) section.frame(W, Ht, span, go, true);
+  } else {
+    section.clear();
+    const mobile = W < 700 && Ht > W;
+    if (main) terraceView(instant);
+    else
+      go(
+        60,
+        pairIndex ? 105 : 38,
+        displayGround(pairIndex ? 81 : 88),
+        mobile ? 0.21 : 0.93,
+        mobile ? 0.84 : 1.08,
+        mobile ? 2.52 : Math.min(3.1, span / 310, (W * span) / Ht / 457),
+        instant,
+      );
+  }
+  r.shadowMap.needsUpdate = true;
+  needs = true;
 }
 function replaceViewHash(h) {
   if (location.protocol === "https:" || location.protocol === "http:")
     history.replaceState(null, "", location.pathname + location.search + h);
 }
-function comparison(i = 0, instant = false) {
-  replaceViewHash(i ? "#field" : "#relief");
-
+function comparison(i = 2, instant = false) {
+  replaceViewHash(compareHashes[i]);
   pairIndex = i;
   mode(false, true);
   names = true;
   el("names").setAttribute("aria-pressed", true);
   focusPair(instant);
 }
-el("relief").onclick = () => comparison();
-el("pairA").onclick = () => comparison(0);
-el("pairB").onclick = () => comparison(1);
+function enterHill() {
+  sliced = true;
+  comparison(walk.active ? (walk.field ? 4 : 5) : 2);
+}
+el("relief").onclick = enterHill;
+el("seeHill").onclick = enterHill;
+el("pairA").onclick = () => comparison(developed ? 5 : pairIndex >= 2 ? 3 : 0);
+el("pairB").onclick = () => comparison(developed ? 4 : pairIndex >= 2 ? 2 : 1);
+el("fromGate").onclick = () => comparison(towardsField() ? 2 : 3);
+el("adjacent").onclick = () => comparison(towardsField() ? 1 : 0);
+el("walkCut").onclick = () => {
+  sliced = true;
+  comparison(towardsField() ? 4 : 5);
+};
+el("sliceOn").onclick = () => {
+  sliced = true;
+  focusPair(true);
+};
+el("sliceOff").onclick = () => {
+  if (developed) return walk.start(towardsField());
+  sliced = false;
+  focusPair(true);
+};
+el("naturalScale").onclick = () => chooseScale(1);
+el("boostScale").onclick = () => chooseScale(2);
+function probe(t) {
+  if (!section.active) return;
+  const dot = el("slicePoint");
+  if (t == null) {
+    dot.setAttribute("cy", -10);
+  } else {
+    t = clamp(t, 0, 1);
+    probeValue = t;
+    const [a, b] = pairs[pairIndex];
+    const low = Math.round(H(a.x, a.z)),
+      high = Math.round(H(b.x, b.z));
+    const height = profileHeight(t);
+    dot.setAttribute("cx", 374 - 368 * t);
+    dot.setAttribute("cy", 58 - ((height - low) * 45) / (high - low));
+    const distance = developed?.length ?? Math.hypot(b.x - a.x, b.z - a.z);
+    const metres = Math.round(t * distance);
+    graph.setAttribute("aria-valuenow", metres);
+    graph.setAttribute(
+      "aria-valuetext",
+      a.n + "에서 " + metres + " m · 표고 약 " + Math.round(height) + " m",
+    );
+  }
+  section.probe(t);
+  needs = true;
+}
+function probeAt(e) {
+  if (!section.active) return;
+  const bounds = graph.getBoundingClientRect();
+  probe(1 - (((e.clientX - bounds.left) * 380) / bounds.width - 6) / 368);
+}
+graph.onpointermove = probeAt;
+graph.onpointerdown = (e) => {
+  if (!section.active) return;
+  graph.setPointerCapture(e.pointerId);
+  probeAt(e);
+};
+graph.onpointerleave = (e) => {
+  if (e.pointerType === "mouse") probe(null);
+};
+graph.onpointercancel = graph.onblur = () => probe(null);
+graph.onfocus = () => probe(probeValue);
+graph.onkeydown = (e) => {
+  const step =
+    (e.shiftKey ? 10 : 1) / Number(graph.getAttribute("aria-valuemax"));
+  const delta = {
+    ArrowLeft: step,
+    ArrowUp: step,
+    ArrowRight: -step,
+    ArrowDown: -step,
+    Home: -1,
+    End: 1,
+  }[e.key];
+  if (delta === undefined || !section.active) return;
+  e.preventDefault();
+  probe(probeValue + delta);
+};
+document.addEventListener("pointerdown", (e) => {
+  if (!graph.contains(e.target) && !el("sliceProbe").hidden) probe(null);
+});
 el("normal").onclick = () => {
+  if (campusScale === 2) replaceViewHash("#terrace");
   const reset = compareMode || walk.active;
   mode(false);
-  if (reset) home();
+  if (reset) campusScale === 2 ? terraceView() : home();
 };
 el("alt").onclick = () => {
   const reset = compareMode || walk.active;
@@ -1202,7 +1610,9 @@ el("alt").onclick = () => {
   if (reset) home();
 };
 el("home").onclick = () => {
-  if (alt || compareMode || walk.active) mode(false);
+  campusScale = 1;
+  mode(false);
+  replaceViewHash("");
   names = true;
   el("names").setAttribute("aria-pressed", true);
   home();
@@ -1245,7 +1655,14 @@ el("showRoute").onclick = () => {
   el("showRoute").setAttribute("aria-pressed", viewRoute);
   if (viewRoute) {
     clear();
-    go(85, -112, 93, W < 700 ? 0.15 : 1.18, 0.63, W < 700 ? 1.6 : 1.95);
+    go(
+      85,
+      -112,
+      displayGround(93),
+      W < 700 ? 0.15 : 1.18,
+      0.63,
+      W < 700 ? 1.6 : 1.95,
+    );
   } else home();
 };
 el("graph").onclick = () => el("showRoute").click();
@@ -1256,6 +1673,7 @@ el("graph").onpointermove = (e) => {
         (path.length - 1),
     );
   point.position.copy(path[i]);
+  point.position.y = displayGround(path[i].y);
   point.visible = true;
   route.visible = true;
   needs = true;
@@ -1314,7 +1732,7 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.onkeydown = (e) => {
   if ($("dialog").open) return;
-  if (e.key === "Escape" && walk.active) {
+  if (e.key === "Escape" && (walk.active || compareMode)) {
     hideSearch();
     el("home").click();
     return;
@@ -1421,17 +1839,28 @@ function measure(x, z) {
   needs = true;
 }
 layout();
+mode(false);
 home(true);
 if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
   walk.start(location.hash === "#walk-field", "all", 0, true);
-else if (location.hash === "#relief" || location.hash === "#field")
-  comparison(location.hash === "#field" ? 1 : 0, true);
+else if (compareHashes.includes(location.hash))
+  comparison(compareHashes.indexOf(location.hash), true);
+else if (location.hash === "#terrace") {
+  campusScale = 2;
+  mode(false);
+  terraceView(true);
+}
 window.onhashchange = () => {
   if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
     walk.start(location.hash === "#walk-field");
-  else if (location.hash === "#relief" || location.hash === "#field")
-    comparison(location.hash === "#field" ? 1 : 0);
-  else el("home").click();
+  else if (compareHashes.includes(location.hash)) {
+    sliced = true;
+    comparison(compareHashes.indexOf(location.hash));
+  } else if (location.hash === "#terrace") {
+    campusScale = 2;
+    mode(false);
+    terraceView();
+  } else el("home").click();
 };
 let down,
   ids = new Set(),
@@ -1446,7 +1875,7 @@ canvas.addEventListener("pointercancel", (e) => {
 });
 canvas.addEventListener("pointerup", (e) => {
   ids.delete(e.pointerId);
-  if (walk.active) return;
+  if (walk.active || section.active) return;
   if (
     !down ||
     e.button !== 0 ||

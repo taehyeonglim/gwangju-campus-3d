@@ -9,14 +9,19 @@
     <title>광주대학교 · 3D 캠퍼스 지도</title>
     <meta
       name="description"
-      content="광주대학교 정문에서 호심관과 종합운동장까지 3D로 걸으며 계단과 경사, 고도 변화를 확인하세요."
+      content="광주대학교 정문에서 호심관과 종합운동장까지 3D 단면과 눈높이 도보 지도로 계단과 경사, 높이 차를 확인하세요."
     />
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="./style.css?v=4" />
+    <link rel="stylesheet" href="./style.css?v=5" />
   </head>
   <body>
     <canvas id="map" aria-label="광주대학교 3D 지도"></canvas>
     <div id="labels"></div>
+    <div id="sliceLabels"></div>
+    <div id="riseMeasure" aria-hidden="true" hidden>
+      <b id="verticalRise"></b>
+    </div>
+    <div id="sliceProbe" hidden></div>
     <header>
       <div class="brand">
         <svg viewBox="0 0 44 44" width="45" height="45" fill="none">
@@ -119,6 +124,9 @@
       <small>VR 기반 추정 경로 · 경사와 계단 수는 모형 기준</small>
     </section>
     <section id="profile" class="panel">
+      <button id="seeHill">
+        <span data-i="hill"></span>호심관·운동장 높이<span>3D 단면 ↗</span>
+      </button>
       <button id="showRoute">
         <span data-i="chart"></span>도로 단면 <span id="rise"></span
         ><span data-i="arrow"></span>
@@ -141,7 +149,21 @@
         비교하세요.
       </p>
     </div>
+    <div id="sliceTools" class="panel" hidden>
+      <div id="sliceSwitch" class="pairs" hidden>
+        <button id="sliceOn">3D 단면</button><button id="sliceOff">지도</button>
+      </div>
+      <div class="pairs" id="scaleSwitch" aria-label="지형 수직 배율">
+        <button id="naturalScale">실제 비율</button
+        ><button id="boostScale">높이 강조 2×</button>
+      </div>
+    </div>
     <section id="comparison" class="panel" hidden>
+      <div id="baseChoice" class="pairs">
+        <button id="fromGate">정문 직선</button
+        ><button id="walkCut">도보 경로</button
+        ><button id="adjacent">인접 건물</button>
+      </div>
       <div class="pairs">
         <button id="pairA">인성관 → 호심관</button
         ><button id="pairB">전산관 → 운동장</button>
@@ -149,12 +171,13 @@
       <div id="heights"></div>
       <svg
         id="cut"
+        preserveAspectRatio="none"
         viewBox="0 0 380 70"
         role="img"
-        aria-label="두 건물 부지 사이의 지형 단면"
+        aria-label="두 지점 사이의 추정 표고 변화"
       ></svg>
       <div class="meta">
-        <span>추정 지면 표고</span><span id="length"></span>
+        <span id="sliceAlt">추정 지면 표고</span><span id="length"></span>
       </div>
     </section>
     <section id="detail" class="panel" hidden></section>
@@ -188,10 +211,20 @@
       </p>
       <p>
         약 30m 간격의 위성 표면고도와 광주대 항공 VR의 상대 높이를 대조해
-        운동장과 호심관 일대를 보정했습니다. 고저차 보기의 그래프는 두 지점
-        사이의 직선 단면입니다. 3D 지형은 수직 배율 1배입니다. 건물과 수목의
-        영향이 남아 있으며, 건물 높이·외관·식생과 일부 위치는 추정입니다.
-        측량이나 길 안내용으로는 적합하지 않습니다.
+        운동장과 호심관 일대를 보정했습니다. 고저차 탭에서 단면을 돌려 보거나
+        그래프를 짚어 위치별 표고를 확인하세요. 정문 직선과 인접 건물은 두 지점
+        사이의 직선 단면입니다. 도보 경로에서는 굽은 길을 거리 순으로 펼치고
+        주변 지형과 건물을 단순화했습니다. 주황색 번호를 누르면 지도에서 해당
+        계단을 볼 수 있습니다.
+      </p>
+      <p>
+        ‘높이 강조 2×’에서는 지형의 높이 차만 두 배로 표시하고 수치와 건물
+        높이는 유지합니다. ‘실제 비율’을 고르면 가로와 세로 축척이 같습니다.
+        도보와 고도 지도는 1배입니다. 캠퍼스에서도 강조 배율을 선택할 수
+        있습니다. 단면의 색 띠는 기준면 위로 5m 간격을 표시합니다. 옹벽과 난간은
+        비탈을 알아보기 쉽게 단순화했습니다. 건물과 수목의 영향이 남아 있으며,
+        건물 높이·외관·식생과 일부 위치는 추정입니다. 측량이나 길 안내용으로는
+        적합하지 않습니다.
       </p>
       <p>
         <a
@@ -222,6 +255,6 @@
         European Union and ESA; all rights reserved.</small
       >
     </dialog>
-    <script src="./app.js?v=4"></script>
+    <script src="./app.js?v=5"></script>
   </body>
 </html>

@@ -106,3 +106,46 @@ for (const [route, expected] of [
   assert.equal(route.at(-1).p.at(-1)[2], 105);
   console.log(route.at(-1).label, length.toFixed(1) + " m, +25 m");
 }
+
+// Regression checks on the unscaled model. The field is a level area, with a
+// pronounced east-facing bank rather than a smooth rise over all of campus.
+const elevation = (x, z) => Math.round(ground(x, z));
+assert.equal(heights.length, 126 * 201);
+assert(heights.every(Number.isFinite));
+const gate = elevation(181, -174);
+assert.equal(gate, 80);
+const plateau = elevation(5, 138);
+assert.equal(plateau - gate, 25);
+for (let z = 88; z <= 180; z += 4)
+  for (let x = -24; x <= 32; x += 4) assert.equal(ground(x, z), plateau);
+const landmarks = new Map([
+  ["호심관", 105],
+  ["인성관", 89],
+  ["전산관", 90],
+]);
+for (const [name, poly, _, site] of data("map.json").build) {
+  if (!landmarks.has(name)) continue;
+  const mid = (axis) => {
+    const a = poly.map((p) => p[axis]);
+    return (Math.min(...a) + Math.max(...a)) / 2;
+  };
+  assert.equal(elevation(mid(0), mid(1)), landmarks.get(name));
+  assert.equal(site, landmarks.get(name));
+  landmarks.delete(name);
+}
+assert.equal(landmarks.size, 0);
+for (const [z, crest, toe, fall] of [
+  [28, 68, 104, 16],
+  [44, 72, 108, 16],
+  [80, 80, 92, 15],
+  [88, 80, 92, 15],
+  [96, 84, 96, 15],
+  [124, 92, 116, 15],
+]) {
+  const drop = ground(crest, z) - ground(toe, z);
+  assert(Math.abs(drop - fall) < 0.4, "Unexpected grade at " + z);
+  for (let x = crest; x < toe; x += 4) assert(ground(x, z) >= ground(x + 4, z));
+}
+console.log(
+  "Level playing field, gate, upper and lower sites, and six cross-sections passed",
+);

@@ -1,3 +1,4 @@
+import { develop } from "./climb.js";
 import * as T from "three";
 import segments from "./walk.json";
 const V = T.Vector3,
@@ -264,6 +265,8 @@ export function buildWalk(arch, scene, render, activate, frame, fit) {
     );
     const ctr = new V(x, y + h - base, z);
     slab(ctr.clone().sub(vec), ctr.clone().add(vec), d, h, c);
+    // Entrance and field details move with their site rather than stretching.
+    if (z > 30 || z < -150) pieces.at(-1)[2] = z > 30 ? 105 : 79.5;
   }
   function sign(
     text,
@@ -296,6 +299,7 @@ export function buildWalk(arch, scene, render, activate, frame, fit) {
     );
     board.position.set(x, y, z);
     board.rotation.y = angle;
+    board.userData.foundation = z > 30 ? 105 : 79.5;
     arch.add(board);
   }
   // Campus entrance display, facing the central walkway.
@@ -821,6 +825,24 @@ export function buildWalk(arch, scene, render, activate, frame, fit) {
     stop,
     tick,
     pause,
+    profile: (useField) => develop(paths, useField),
+    setRelief(k, datum) {
+      round.position.y = datum * (1 - k);
+      round.scale.y = k;
+      const m = new T.Matrix4();
+      pieces.forEach(([original, _, site], i) => {
+        m.copy(original);
+        const data = m.elements;
+        if (site != null) data[13] += (site - datum) * (k - 1);
+        else {
+          for (const j of [1, 5, 9]) data[j] *= k;
+          data[13] = datum + (data[13] - datum) * k;
+        }
+        mesh.setMatrixAt(i, m);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    },
     get position() {
       return at;
     },
