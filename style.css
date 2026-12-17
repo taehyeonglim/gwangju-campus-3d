@@ -533,3 +533,131 @@ a {
     display: none;
   }
 }
+.pin span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.88;
+  font-weight: 550;
+  border-left: 1px solid #849c9480;
+  padding-left: 6px;
+}
+#comparison {
+  position: absolute;
+  bottom: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 14px 18px;
+  width: min(420px, 90vw);
+}
+.pairs {
+  display: flex;
+  border-radius: 11px;
+  background: #edf2ef;
+  gap: 2px;
+  padding: 3px;
+}
+.pairs button {
+  font-size: 14px;
+  border-radius: 9px;
+  flex: 1;
+  padding: 9px 2px;
+  color: #566d68;
+}
+.pairs [aria-pressed="true"] {
+  background: #126859;
+  color: white;
+}
+#heights {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 3px;
+  font-size: 14px;
+}
+#heights strong {
+  color: #047458;
+  background: #dff5eb;
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+#cut {
+  width: 100%;
+  margin-bottom: 5px;
+}
+@media (max-width: 950px) {
+  .tabs button {
+    padding: 0 11px;
+    gap: 5px;
+  }
+  .search {
+    max-width: 195px;
+  }
+}
+@media (max-width: 700px) {
+  #comparison {
+    left: 12px;
+    width: calc(100vw - 75px);
+    bottom: 49px;
+    transform: none;
+    padding: 10px 12px;
+  }
+  #heights,
+  .pairs button {
+    font-size: 12px;
+  }
+  #heights strong {
+    padding: 3px;
+  }
+  #heights {
+    padding-top: 8px;
+  }
+  .tabs button {
+    font-size: 12px;
+    padding: 0 9px;
+  }
+  .tabs svg {
+    width: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .tabs button {
+    padding: 0 7px;
+  }
+  #heights,
+  .pairs button {
+    font-size: 11px;
+  }
+  #comparison {
+    padding: 9px;
+  }
+  .meta {
+    font-size: 10px;
+  }
+}
+@media (max-height: 600px) {
+  #comparison {
+    width: 295px;
+    left: 12px;
+    bottom: 34px;
+    transform: none;
+    padding: 8px 12px;
+  }
+  .pairs button,
+  #heights {
+    font-size: 12px;
+  }
+  #heights {
+    padding-top: 4px;
+  }
+  #cut {
+    height: 40px;
+  }
+  .tabs button {
+    padding: 0 7px;
+  }
+  .search {
+    width: 130px;
+  }
+  .brand small {
+    display: none;
+  }
+}

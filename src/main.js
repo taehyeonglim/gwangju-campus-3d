@@ -42,7 +42,7 @@ r.shadowMap.type = T.PCFSoftShadowMap;
 r.shadowMap.autoUpdate = false;
 r.shadowMap.needsUpdate = true;
 const sun = new T.DirectionalLight(0xfff4df, 2.12);
-sun.position.set(340, 680, 465);
+sun.position.set(-260, 720, 445);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {
@@ -457,7 +457,7 @@ for (let [n, p, f, y] of D.build) {
   if (n === "행정관 타워")
     Object.assign(item, { x: box.x, z: box.y, h: height });
   let geo = new T.ExtrudeGeometry(center, {
-    depth: height + 3,
+    depth: height + 8,
     bevelEnabled: false,
   }).rotateX(-Math.PI / 2);
   let body = make(
@@ -465,7 +465,7 @@ for (let [n, p, f, y] of D.build) {
     lam(n === "호심기념도서관" ? "#e0d9c9" : tower ? "#a05a48" : "#bd7d61"),
     arch,
   );
-  body.position.y = y - 3;
+  body.position.y = y - 8;
   body.castShadow = true;
   let details = [];
   for (let i = 0; i < p.length; i++) {
@@ -544,6 +544,84 @@ for (let [n, p, f, y] of D.build) {
     item.meshes.push(mesh);
   }
 }
+// Elevated circulation and steps follow the grade between the two campus levels.
+const civil = [];
+function beam(a, b, width, depth, elev, color) {
+  let [x, z] = a,
+    [u, v] = b;
+  civil.push([
+    (x + u) / 2,
+    elev,
+    (z + v) / 2,
+    Math.hypot(x - u, z - v),
+    depth,
+    width,
+    -Math.atan2(v - z, u - x),
+    color,
+  ]);
+}
+function bridge(a, b, level, glass) {
+  beam(a, b, 3.6, 0.8, level, "#d0c5b1");
+  if (glass) {
+    beam(a, b, 3.15, 2.9, level + 1.8, "#668b94");
+    beam(a, b, 3.6, 0.42, level + 3.33, "#bdc5bc");
+  }
+  const len = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (let sign of [-1, 1]) {
+    const aside = (p) => [
+      p[0] + (sign * 1.63 * (a[1] - b[1])) / len,
+      p[1] + (sign * 1.63 * (b[0] - a[0])) / len,
+    ];
+    beam(aside(a), aside(b), 0.14, 0.18, level + 1.45, "#f0ebdc");
+    const N = Math.ceil(len / 2.2);
+    for (let i = 0; i <= N; i++) {
+      const [x, z] = aside([mix(a[0], b[0], i / N), mix(a[1], b[1], i / N)]);
+      civil.push([
+        x,
+        level + (glass ? 1.74 : 0.8),
+        z,
+        0.18,
+        glass ? 3.2 : 1.45,
+        0.18,
+        0,
+        "#e0daca",
+      ]);
+    }
+  }
+  for (let k of [0.28, 0.68]) {
+    const x = mix(a[0], b[0], k),
+      z = mix(a[1], b[1], k),
+      floor = H(x, z);
+    if (level - floor > 1.5)
+      civil.push([
+        x,
+        (level + floor) / 2 - 0.3,
+        z,
+        1.1,
+        level - floor + 0.6,
+        1.1,
+        0,
+        "#d6d1bc",
+      ]);
+  }
+}
+bridge([46, 21], [44, -12], 118, true);
+bridge([48, -25], [94, -17], 108, false);
+function stairs(x1, z1, x2, z2, width) {
+  const n = Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.38);
+  for (let i = 0; i < n; i++) {
+    const x = mix(x1, x2, i / n),
+      z = mix(z1, z2, i / n),
+      u = mix(x1, x2, (i + 1) / n),
+      v = mix(z1, z2, (i + 1) / n);
+    const y = Math.max(H(x, z), H(u, v));
+    beam([x, z], [u, v], width, 1.25, y - 0.41, i % 2 ? "#d6ccb9" : "#f1e9d5");
+  }
+}
+stairs(61, 27, 104, 17, 5.2);
+stairs(81, -28, 57, -33, 4);
+stairs(118, -111, 118, -134, 5);
+instances(new T.BoxGeometry(), civil, arch);
 const path = [new V(...[D.route[0][0], 0, D.route[0][1]])],
   dist = [0];
 for (let [x, z] of D.route.slice(1)) {
@@ -609,6 +687,8 @@ let W,
   span,
   tween,
   alt = false,
+  compareMode = false,
+  pairIndex = 0,
   names = true,
   selected = null,
   needs = true,
@@ -660,7 +740,8 @@ function home(instant = false) {
 window.onresize = () => {
   let portrait = W < 700 && Ht > W;
   layout();
-  if (portrait !== (W < 700 && Ht > W)) home();
+  if (compareMode) focusPair(true);
+  else if (portrait !== (W < 700 && Ht > W)) home();
 };
 controls.addEventListener("change", () => (needs = true));
 controls.addEventListener("start", () => {
@@ -705,14 +786,18 @@ function refresh() {
     "인성관",
     "백인관",
   ];
-  let rank = (p) => (p === selected ? -1 : priority.indexOf(p.n));
+  const featured = compareMode ? pairs[pairIndex] : [];
+  let rank = (p) =>
+    p === selected ? -1 : featured.includes(p) ? -2 : priority.indexOf(p.n);
   for (let p of [...places].sort((a, b) => rank(a) - rank(b))) {
     let { n, x, z, h, a } = p,
       v = new V(x, H(x, z) + (alt ? 0 : h), z).project(camera);
     let l = ((v.x + 1) * W) / 2,
       t = ((1 - v.y) * Ht) / 2 - 15,
-      w = (n.length * (W <= 820 ? 11 : 13)) / 2 + 12;
+      w = (compareMode ? 23 : 0) + (n.length * (W <= 820 ? 11 : 13)) / 2 + 12;
     let hide =
+      (compareMode &&
+        !["호심관", "인성관", "전산관", "종합운동장"].includes(n)) ||
       (camera.zoom < 1.2 && rank(p) >= (W < 700 ? 7 : 10)) ||
       (alt && samples.length === 2) ||
       (!names && p !== selected) ||
@@ -729,7 +814,9 @@ function refresh() {
     a.style.top = t + "px";
     a.classList.toggle(
       "active",
-      p === selected || (!selected && n === "호심관"),
+      compareMode
+        ? featured.includes(p)
+        : p === selected || (!selected && n === "호심관"),
     );
     boxes.push([l, t, w]);
   }
@@ -772,6 +859,7 @@ function clear() {
     for (let m of p.meshes || []) m.material.emissive.setHex(0);
 }
 function select(p) {
+  if (compareMode) mode(false);
   hideSearch();
   clear();
   viewRoute = false;
@@ -826,7 +914,23 @@ function detail(n, x, z) {
     '">Google 지도에서 위치 보기 ↗</a>';
   b.querySelector("button").onclick = clear;
 }
-function mode(value) {
+function mode(value, compare = false) {
+  for (const m of cuts) m.visible = false;
+  compareMode = compare;
+  el("comparison").hidden = !compare;
+  if (!compare && (location.hash === "#relief" || location.hash === "#field"))
+    replaceViewHash("");
+
+  el("relief").setAttribute("aria-pressed", compare);
+  for (const p of places) {
+    p.a.replaceChildren(p.n);
+    if (compare && ["호심관", "인성관", "전산관", "종합운동장"].includes(p.n)) {
+      const span = document.createElement("span");
+      span.innerText = Math.round(H(p.x, p.z)) + " m";
+      p.a.append(span);
+    }
+  }
+
   alt = value;
   clear();
   viewRoute = false;
@@ -836,16 +940,129 @@ function mode(value) {
   contours.visible = alt;
   land.material.map = alt ? (heat ??= paint(true)) : baseMap;
   el("legend").hidden = !alt;
-  el("profile").hidden = alt;
-  el("normal").setAttribute("aria-pressed", !alt);
+  el("profile").hidden = alt || compare;
+  el("normal").setAttribute("aria-pressed", !alt && !compare);
   el("alt").setAttribute("aria-pressed", alt);
   r.shadowMap.needsUpdate = true;
   needs = true;
 }
-el("normal").onclick = () => mode(false);
-el("alt").onclick = () => mode(true);
+const pairs = [
+  ["인성관", "호심관"],
+  ["전산관", "종합운동장"],
+].map((pair) => pair.map((n) => places.find((p) => p.n === n)));
+const cuts = pairs.map(([a, b]) => {
+  const vertices = Array.from({ length: 140 }, (_, i) => {
+    const t = i / 139,
+      x = mix(a.x, b.x, t),
+      z = mix(a.z, b.z, t);
+    return new V(x, H(x, z) + 0.85, z);
+  });
+  const group = new T.Group();
+  const path = new T.CatmullRomCurve3(vertices);
+  const ribbon = make(
+    new T.TubeGeometry(path, 140, 0.82, 6),
+    new T.MeshBasicMaterial({ color: 0xea5b21 }),
+    group,
+  );
+  const hidden = new T.Line(
+    new T.BufferGeometry().setFromPoints(vertices),
+    new T.LineDashedMaterial({
+      dashSize: 1.6,
+      gapSize: 1.6,
+      transparent: true,
+      opacity: 0.86,
+      color: 0xffdd92,
+      depthTest: false,
+      depthWrite: false,
+    }),
+  );
+  hidden.computeLineDistances();
+  hidden.renderOrder = 5;
+  group.add(hidden);
+  group.visible = false;
+  scene.add(group);
+  return group;
+});
+function focusPair(instant = false) {
+  cuts.forEach((m, i) => (m.visible = i === pairIndex));
+  const [a, b] = pairs[pairIndex],
+    low = Math.round(H(a.x, a.z)),
+    high = Math.round(H(b.x, b.z));
+  el("pairA").setAttribute("aria-pressed", pairIndex === 0);
+  el("pairB").setAttribute("aria-pressed", pairIndex === 1);
+  el("heights").innerHTML =
+    "<b>" +
+    a.n +
+    " " +
+    low +
+    " m</b><strong>약 +" +
+    (high - low) +
+    " m</strong><b>" +
+    b.n +
+    " " +
+    high +
+    " m</b>";
+  el("length").textContent =
+    "수평 거리 약 " + Math.round(Math.hypot(b.x - a.x, b.z - a.z)) + " m";
+  const profile = Array.from({ length: 151 }, (_, i) => {
+    const k = i / 150;
+    return [
+      6 + 368 * k,
+      59 - (H(mix(a.x, b.x, k), mix(a.z, b.z, k)) - low) * 3,
+    ];
+  });
+  const line = "M" + profile.join(" L");
+  el("cut").innerHTML =
+    '<path d="M6 11H374M6 35H374M6 59H374" stroke="#c1d1ca" stroke-dasharray="3 4"/><path d="' +
+    line +
+    ' V68H6Z" fill="#b5e4d3" opacity=".72"/><path d="' +
+    line +
+    '" fill="none" stroke="#117662" stroke-linejoin="round" stroke-width="2.6"/>' +
+    [profile[0], profile.at(-1)]
+      .map(
+        ([x, y]) =>
+          '<circle cx="' + x + '" cy="' + y + '" r="4" fill="#116659"/>',
+      )
+      .join("");
+  const mobile = W < 700 && Ht > W;
+  go(
+    60,
+    pairIndex ? 105 : 38,
+    pairIndex ? 84 : 94,
+    mobile ? 0.21 : 0.58,
+    mobile ? 0.84 : 1.04,
+    mobile ? 2.52 : Math.min(3.1, span / 293, (W * span) / Ht / 430),
+    instant,
+  );
+}
+function replaceViewHash(h) {
+  if (location.protocol === "https:" || location.protocol === "http:")
+    history.replaceState(null, "", location.pathname + location.search + h);
+}
+function comparison(i = 0, instant = false) {
+  replaceViewHash(i ? "#field" : "#relief");
+
+  pairIndex = i;
+  mode(false, true);
+  names = true;
+  el("names").setAttribute("aria-pressed", true);
+  focusPair(instant);
+}
+el("relief").onclick = () => comparison();
+el("pairA").onclick = () => comparison(0);
+el("pairB").onclick = () => comparison(1);
+el("normal").onclick = () => {
+  const reset = compareMode;
+  mode(false);
+  if (reset) home();
+};
+el("alt").onclick = () => {
+  const reset = compareMode;
+  mode(true);
+  if (reset) home();
+};
 el("home").onclick = () => {
-  if (alt) mode(false);
+  if (alt || compareMode) mode(false);
   names = true;
   el("names").setAttribute("aria-pressed", true);
   home();
@@ -1056,6 +1273,13 @@ function measure(x, z) {
 }
 layout();
 home(true);
+if (location.hash === "#relief" || location.hash === "#field")
+  comparison(location.hash === "#field" ? 1 : 0, true);
+window.onhashchange = () => {
+  if (location.hash === "#relief" || location.hash === "#field")
+    comparison(location.hash === "#field" ? 1 : 0);
+  else el("home").click();
+};
 let down,
   ids = new Set(),
   ray = new T.Raycaster();
