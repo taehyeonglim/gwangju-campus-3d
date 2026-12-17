@@ -1,3 +1,4 @@
+import { buildWalk } from "./walk.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import D from "./map.json";
@@ -5,6 +6,7 @@ const $ = (s) => document.querySelector(s),
   el = (id) => $("#" + id),
   V = T.Vector3;
 const icons = {
+  walk: "M14 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0 M5 13l2-4 5-2 3 5 4 1M12 8l-2 7 5 2 2 5M10 15l-1 3-4 4",
   cube: "M12 2 2 7v10l10 5 10-5V7Z M2 7l10 5 10-5M12 12v10",
   hill: "m2 19 8-15 5 9 3-5 5 11Z M7 10l3 2 3-2",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
@@ -619,9 +621,127 @@ function stairs(x1, z1, x2, z2, width) {
   }
 }
 stairs(61, 27, 104, 17, 5.2);
-stairs(81, -28, 57, -33, 4);
-stairs(118, -111, 118, -134, 5);
+
 instances(new T.BoxGeometry(), civil, arch);
+// Keep the endpoints, stair markers and labels inside the unobscured map area.
+function walkOverview(instant) {
+  const portrait = W <= 960 && Ht > W,
+    compact = Ht <= 590 && !portrait;
+  const az = portrait
+      ? clamp(0.23 + (740 - Ht) * 0.004, 0.23, 0.93)
+      : compact
+        ? 1.56
+        : 1.43,
+    polar = portrait ? 0.5 : 0.75;
+  const c = Math.cos(az),
+    s = Math.sin(az),
+    u = Math.cos(polar),
+    v = Math.sin(polar);
+  const panel = el("walkPanel").getBoundingClientRect();
+  const left = portrait
+    ? 46
+    : compact
+      ? panel.right + 27
+      : Math.max(W * 0.23, 175);
+  const right = W - (portrait ? 41 : compact ? 71 : Math.max(110, W * 0.12));
+  const top = compact ? 104 : W <= 820 ? 176 : 128;
+  const bottom = portrait
+    ? Math.max(top + 85, panel.top - 22)
+    : Ht - (compact ? 35 : Math.max(72, Ht * 0.17));
+  const pts = [
+    [181, -174, 80],
+    [181, -174, 92],
+    [5, 138, 105],
+    [2, 30, 180],
+    [2, 71, 105],
+    [55, 45, 105],
+    [52, -61, 103],
+    [125, -94, 90],
+    [128, -115, 79],
+    [125, -161, 79],
+  ];
+  const px = pts.map(([x, z]) => x * c - z * s),
+    py = pts.map(([x, z, y]) => (x * s + z * c) * u - (y - 95) * v);
+  const x0 = Math.min(...px),
+    x1 = Math.max(...px),
+    y0 = Math.min(...py),
+    y1 = Math.max(...py);
+  const ratio = Math.max(
+    0.4,
+    Math.min(
+      (right - left) / (x1 - x0),
+      (bottom - top) / (y1 - y0),
+      Ht / (portrait ? 420 : 302),
+    ),
+  );
+  const a = (x0 + x1) / 2 - (left + right - W) / 2 / ratio;
+  const b = ((y0 + y1) / 2 - (top + bottom - Ht) / 2 / ratio) / u;
+  go(
+    c * a + s * b,
+    -s * a + c * b,
+    95,
+    az,
+    polar,
+    (ratio * span) / Ht,
+    instant,
+  );
+}
+
+const walk = buildWalk(
+  arch,
+  scene,
+  () => {
+    needs = true;
+  },
+  () => {
+    mode(false);
+    el("normal").setAttribute("aria-pressed", "false");
+    el("profile").hidden = true;
+  },
+  (v, instant) => {
+    tween = null;
+    controls.enabled = v !== "eye";
+    controls.maxZoom = v === "near" ? 38 : 8;
+    if (v === "exit") {
+      if (camera.zoom > 8) {
+        camera.zoom = 3;
+        camera.updateProjectionMatrix();
+      }
+      return;
+    }
+    replaceViewHash(walk.field ? "#walk-field" : "#walk-hosim");
+    if (v === "all") walkOverview(instant);
+  },
+  (p, s) => {
+    const small = W <= 960 && Ht > W;
+    const compact = Ht <= 590 && !small;
+    let zoom = Math.min(
+      36,
+      span / (small ? (Ht < 680 ? 119 : 100) : compact ? 63 : 60),
+      (span * W) / Ht / 50,
+    );
+    // A fixed view for each stair keeps the risers visible from the downhill side.
+    let az = s.k <= 5 ? 2.21 : mix(2.21, 0.55, clamp((p.z + 61) / 26, 0, 1));
+    const target = p.clone();
+    target.y -= small
+      ? Math.max(
+          6,
+          (((el("walkPanel").offsetHeight - 95) * span) / (Ht * zoom)) * 0.55,
+        )
+      : 3;
+    if (compact || (W <= 890 && !small)) {
+      const shift = ((compact ? 130 : 83) * span) / (Ht * zoom);
+      target.x -= Math.cos(az) * shift;
+      target.z += Math.sin(az) * shift;
+    }
+    controls.target.copy(target);
+    camera.position.setFromSphericalCoords(1100, 0.91, az).add(target);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    needs = true;
+  },
+);
+el("walk").onclick = () => walk.start();
 const path = [new V(...[D.route[0][0], 0, D.route[0][1]])],
   dist = [0];
 for (let [x, z] of D.route.slice(1)) {
@@ -740,16 +860,23 @@ function home(instant = false) {
 window.onresize = () => {
   let portrait = W < 700 && Ht > W;
   layout();
-  if (compareMode) focusPair(true);
+  if (walk.active) walk.resize();
+  else if (compareMode) focusPair(true);
   else if (portrait !== (W < 700 && Ht > W)) home();
 };
 controls.addEventListener("change", () => (needs = true));
 controls.addEventListener("start", () => {
   tween = null;
+  if (walk.active) walk.pause();
   hideSearch();
 });
 function refresh() {
+  if (walk.eye) {
+    walk.draw(r, W, Ht);
+    return;
+  }
   camera.updateMatrixWorld();
+  walk.scale((Ht * camera.zoom) / span, camera, W, Ht);
   el("compass").style.transform =
     "rotate(" + controls.getAzimuthalAngle() + "rad)";
   const boxes = [];
@@ -796,6 +923,9 @@ function refresh() {
       t = ((1 - v.y) * Ht) / 2 - 15,
       w = (compareMode ? 23 : 0) + (n.length * (W <= 820 ? 11 : 13)) / 2 + 12;
     let hide =
+      (walk.active &&
+        (walk.view !== "all" ||
+          !["정문", "호심관", "종합운동장"].includes(n))) ||
       (compareMode &&
         !["호심관", "인성관", "전산관", "종합운동장"].includes(n)) ||
       (camera.zoom < 1.2 && rank(p) >= (W < 700 ? 7 : 10)) ||
@@ -803,10 +933,12 @@ function refresh() {
       (!names && p !== selected) ||
       l < w ||
       l > W - w ||
-      t < (W <= 820 ? 148 : 105) ||
+      t < (walk.active && Ht <= 590 && W > Ht ? 78 : W <= 820 ? 148 : 105) ||
       t > Ht - 38 ||
       boxes.some(
-        ([u, b, k]) => Math.abs(t - b) < 42 && Math.abs(l - u) < w + k + 5,
+        ([u, b, k]) =>
+          Math.abs(t - b) < (walk.active && W <= 820 ? 30 : 42) &&
+          Math.abs(l - u) < w + k + 5,
       );
     a.hidden = hide;
     if (hide) continue;
@@ -816,7 +948,9 @@ function refresh() {
       "active",
       compareMode
         ? featured.includes(p)
-        : p === selected || (!selected && n === "호심관"),
+        : walk.active
+          ? n === (walk.field ? "종합운동장" : "호심관")
+          : p === selected || (!selected && n === "호심관"),
     );
     boxes.push([l, t, w]);
   }
@@ -828,6 +962,7 @@ function refresh() {
 }
 function tick(time) {
   requestAnimationFrame(tick);
+  walk.tick(time);
   if (tween) {
     let { a, b, p, q, time: start, speed, from, to, s, t } = tween,
       u = speed ? clamp((time - start) / speed, 0, 1) : 1,
@@ -859,7 +994,7 @@ function clear() {
     for (let m of p.meshes || []) m.material.emissive.setHex(0);
 }
 function select(p) {
-  if (compareMode) mode(false);
+  if (compareMode || walk.active) mode(false);
   hideSearch();
   clear();
   viewRoute = false;
@@ -915,6 +1050,11 @@ function detail(n, x, z) {
   b.querySelector("button").onclick = clear;
 }
 function mode(value, compare = false) {
+  if (walk.active) {
+    walk.stop();
+    if (!compare) replaceViewHash("");
+  }
+
   for (const m of cuts) m.visible = false;
   compareMode = compare;
   el("comparison").hidden = !compare;
@@ -1052,17 +1192,17 @@ el("relief").onclick = () => comparison();
 el("pairA").onclick = () => comparison(0);
 el("pairB").onclick = () => comparison(1);
 el("normal").onclick = () => {
-  const reset = compareMode;
+  const reset = compareMode || walk.active;
   mode(false);
   if (reset) home();
 };
 el("alt").onclick = () => {
-  const reset = compareMode;
+  const reset = compareMode || walk.active;
   mode(true);
   if (reset) home();
 };
 el("home").onclick = () => {
-  if (alt || compareMode) mode(false);
+  if (alt || compareMode || walk.active) mode(false);
   names = true;
   el("names").setAttribute("aria-pressed", true);
   home();
@@ -1089,7 +1229,11 @@ el("north").onclick = () =>
 el("top").onclick = () =>
   relative(undefined, controls.getPolarAngle() < 0.1 ? 0.83 : 0.001);
 function zoom(k) {
-  relative(undefined, undefined, clamp((tween?.t || camera.zoom) * k, 0.6, 8));
+  relative(
+    undefined,
+    undefined,
+    clamp((tween?.t || camera.zoom) * k, 0.6, controls.maxZoom),
+  );
 }
 el("plus").onclick = () => zoom(1.33);
 el("minus").onclick = () => zoom(1 / 1.33);
@@ -1170,6 +1314,11 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.onkeydown = (e) => {
   if ($("dialog").open) return;
+  if (e.key === "Escape" && walk.active) {
+    hideSearch();
+    el("home").click();
+    return;
+  }
   if (e.key === "Escape") {
     hideSearch();
     clear();
@@ -1273,10 +1422,14 @@ function measure(x, z) {
 }
 layout();
 home(true);
-if (location.hash === "#relief" || location.hash === "#field")
+if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
+  walk.start(location.hash === "#walk-field", "all", 0, true);
+else if (location.hash === "#relief" || location.hash === "#field")
   comparison(location.hash === "#field" ? 1 : 0, true);
 window.onhashchange = () => {
-  if (location.hash === "#relief" || location.hash === "#field")
+  if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
+    walk.start(location.hash === "#walk-field");
+  else if (location.hash === "#relief" || location.hash === "#field")
     comparison(location.hash === "#field" ? 1 : 0);
   else el("home").click();
 };
@@ -1293,6 +1446,7 @@ canvas.addEventListener("pointercancel", (e) => {
 });
 canvas.addEventListener("pointerup", (e) => {
   ids.delete(e.pointerId);
+  if (walk.active) return;
   if (
     !down ||
     e.button !== 0 ||

@@ -2,6 +2,7 @@
   "private": true,
   "name": "gwangju-campus-3d",
   "scripts": {
+    "test": "node test/walk.mjs",
     "build": "esbuild src/main.js --bundle --minify --outfile=app.js"
   },
   "dependencies": {
