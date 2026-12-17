@@ -1839,7 +1839,8 @@ function measure(x, z) {
   needs = true;
 }
 layout();
-mode(false);
+// Read the requested view before initializing the default campus. Leaving
+// comparison mode deliberately removes its URL fragment in HTTP(S) pages.
 home(true);
 if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
   walk.start(location.hash === "#walk-field", "all", 0, true);
@@ -1849,7 +1850,7 @@ else if (location.hash === "#terrace") {
   campusScale = 2;
   mode(false);
   terraceView(true);
-}
+} else mode(false);
 window.onhashchange = () => {
   if (location.hash === "#walk-field" || location.hash === "#walk-hosim")
     walk.start(location.hash === "#walk-field");

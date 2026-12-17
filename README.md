@@ -11,18 +11,18 @@
 
 ## 호심관과 종합운동장의 높이
 
-[정문에서 운동장까지 단면](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#hill) · [정문에서 호심관까지 단면](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#hosim) · [캠퍼스 지형 강조](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#terrace)
+[정문에서 운동장까지 단면](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#hill) · [정문에서 호심관까지 단면](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#hosim) · [캠퍼스 지형 강조](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#terrace)
 
 **고저차**에서 비교할 구간을 고르고 단면을 드래그해 돌려 보세요. 처음에는 높은 곳이 왼쪽에 보입니다. 아래 그래프를 짚으면 단면 위에 해당 위치와 추정 표고가 표시됩니다.
 
-- **정문 직선**은 정문에서 목적지까지 직선으로 자른 지형을 보여 줍니다. [인성관 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#relief)과 [전산관 → 운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#field)은 **인접 건물**에서 볼 수 있습니다. **지도**를 누르면 그 직선이 캠퍼스의 어디를 지나는지 보입니다.
-- **도보 경로**는 [정문 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#climb-hosim)과 [정문 → 운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#climb-field)의 굽은 보행로를 누적 수평 거리 순으로 펼칩니다. 같은 보행 모형에서 계단참과 오르막을 읽어 그립니다. 주변 배경은 경로를 설명하기 위한 그림입니다. ①과 ②를 누르면 해당 계단을 3D 지도에서 확대합니다.
+- **정문 직선**은 정문에서 목적지까지 직선으로 자른 지형을 보여 줍니다. [인성관 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#relief)과 [전산관 → 운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#field)은 **인접 건물**에서 볼 수 있습니다. **지도**를 누르면 그 직선이 캠퍼스의 어디를 지나는지 보입니다.
+- **도보 경로**는 [정문 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#climb-hosim)과 [정문 → 운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#climb-field)의 굽은 보행로를 누적 수평 거리 순으로 펼칩니다. 같은 보행 모형에서 계단참과 오르막을 읽어 그립니다. 주변 배경은 경로를 설명하기 위한 그림입니다. ①과 ②를 누르면 해당 계단을 3D 지도에서 확대합니다.
 - **높이 강조 2×**는 지표면의 높이 차를 두 배로 그립니다. 표시된 표고와 높이 차, 건물 자체의 높이는 그대로입니다. 고저차 첫 화면에는 2배를 적용했습니다. 캠퍼스에서도 배율을 선택할 수 있고, 도보와 고도 지도에서는 항상 1배입니다. **실제 비율**은 모형의 수평·수직 축척이 같다는 의미입니다.
 - 단면의 가로 띠는 기준면 위로 5 m 간격입니다. 작은 그래프는 높이 변화를 읽기 위해 가로축과 세로축의 축척을 달리했습니다.
 
 ## 정문에서 걸어 올라가기
 
-[정문 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#walk-hosim) · [정문 → 종합운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5#walk-field)
+[정문 → 호심관](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#walk-hosim) · [정문 → 종합운동장](https://taehyeonglim.github.io/gwangju-campus-3d/?v=5.1#walk-field)
 
 **도보**에서 목적지를 고르고 **눈높이 → 재생**을 누르세요. 그래프를 누르거나 드래그하면 해당 위치로 이동합니다. 보행로는 경사율(%)로, 주황색 계단은 계단참을 제외한 한 구간의 기울기(°)로 표시합니다. ①·② 버튼은 계단 시작점으로 이동하며, + 값은 해당 계단의 전체 상승 높이입니다. **위에서 내려다보기**로 계단 위에서 아래쪽을 볼 수 있습니다. 눈높이 시점에서 화면을 드래그하면 재생이 멈추고 시선이 움직입니다.
 
